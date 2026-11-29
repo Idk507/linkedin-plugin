@@ -1,7 +1,7 @@
 {
   "name": "linkedin-mcp-engineering",
-  "version": "0.2.0",
-  "description": "Local LinkedIn MCP development guidance",
+  "version": "0.3.0",
+  "description": "Teaches an assistant to use and maintain the local LinkedIn MCP server.",
   "skills": "./skills/",
   "hooks": "./hooks/hooks.json"
 }

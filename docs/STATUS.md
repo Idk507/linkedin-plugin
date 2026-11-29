@@ -1,8 +1,15 @@
 # Evidence-based current status
 
-Updated: 2026-11-29. Client compatibility Phase 1 (`plans/CLIENT_COMPATIBILITY_PLAN.md`).
+Updated: 2026-11-29. Client compatibility Phase 2 (`plans/CLIENT_COMPATIBILITY_PLAN.md`).
 
-**Current gate:** Client compatibility Phase 1 implemented and stopped for review; no Phase 2 or publishing gate work started.
+**Current gate:** Client compatibility Phase 2 implemented, stopped for review. Acceptance is incomplete until live sessions are run. No Phase 3 or publishing gate work started.
+
+**Phase 2 observed:** server instructions and version; annotations, parameter descriptions and output schemas on all 14 tools; one error shape with next step; two prompts; usage skill and Claude Code skill copies; plugin manifests, marketplaces and hooks fixed; wider Codex guard. `uv run pytest`: **117 passed**; `ruff check .` and `mypy src` (17 files) passed. All three hook commands ran from a subfolder under cmd and Git Bash. Claude Code 2.1.332 with throwaway settings validated and installed the plugin (2 skills, 1 hook) and reported the server Connected.
+
+**Phase 2 not verified:** live Claude Code or Codex conversations (the plan's acceptance condition); hooks firing inside either assistant; Codex plugin install and any Codex later than 0.92.0; real settings, database, keyring, OAuth or LinkedIn calls.
+
+## Phase 1 record (merged)
+
 
 **Phase 1 observed:** `linkedin-mcp`, `linkedin-mcp-approve` and `linkedin-mcp-migrate` entry points; shared settings loading; default database in `~/.linkedin-mcp`; an existing launch-folder or checkout database now returns `DATABASE_CHOICE_REQUIRED` and is not touched; `.mcp.json` and `.codex/config.toml` register the server. `uv run pytest`: **83 passed**; `uv run ruff check .` passed (rules E4, E7, E9, F); `uv run mypy src` passed (14 files). On a fresh copy of the files with throwaway client settings: Claude Code 2.1.332 `mcp list` reported Connected using the project launch arguments at local scope, from the root and a subfolder; the project entry itself showed Pending approval. Codex CLI 0.92.0 listed the project and user entries; the same launch commands completed an SDK stdio handshake (14 tools).
 

@@ -15,6 +15,10 @@ SERVICE = "linkedin-mcp-local"
 ACCOUNT = "personal-linkedin-token"
 
 
+class CredentialStoreError(RuntimeError):
+    """The OS credential store or its saved record cannot be used."""
+
+
 def save_token(token_response: dict[str, Any]) -> None:
     """Store a LinkedIn token and calculate its expiry."""
     access_token = token_response.get("access_token")
@@ -39,7 +43,11 @@ def save_token(token_response: dict[str, Any]) -> None:
 
 def load_token() -> dict[str, Any] | None:
     """Load the token and reject expired credentials."""
-    raw = keyring.get_password(SERVICE, ACCOUNT)
+    try:
+        raw = keyring.get_password(SERVICE, ACCOUNT)
+    except Exception:
+        # Backends raise unrelated types whose text may include private detail.
+        raise CredentialStoreError("Local credential storage is unavailable") from None
 
     if not raw:
         return None
@@ -55,7 +63,7 @@ def load_token() -> dict[str, Any] | None:
 
         return record
     except (ValueError, TypeError, KeyError) as exc:
-        raise RuntimeError(
+        raise CredentialStoreError(
             "Invalid locally stored LinkedIn credentials"
         ) from exc
 

@@ -1,6 +1,6 @@
 # Plan: make the LinkedIn MCP usable from Claude Code, Codex and other assistants
 
-Status: **Phase 1 implemented, awaiting review** (evidence in `docs/STATUS.md`). Phases 2 onward not started. Section 2 describes the state before Phase 1.
+Status: **Phase 1 merged; Phase 2 implemented, awaiting live-session acceptance** (evidence in `docs/STATUS.md`). Phases 3 onward not started. Section 2 describes the state before Phase 1.
 Date: 2026-11-29. Follows `AGENTS.md`: one phase at a time, stop for review after each.
 
 ## 1. Goal and honest scope

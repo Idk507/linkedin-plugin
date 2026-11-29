@@ -60,6 +60,28 @@ def database_path() -> Path:
     return default
 
 
+def storage_status() -> dict[str, str | None]:
+    """Describe local storage for setup guidance without creating or changing it."""
+    try:
+        path = database_path()
+    except WorkflowError as exc:
+        state = "choice_required" if exc.code == "DATABASE_CHOICE_REQUIRED" else "config_invalid"
+        return {"state": state, "path": None, "detail": str(exc)}
+    if not path.is_file():
+        return {"state": "not_created", "path": str(path), "detail": None}
+    try:
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+            tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if "schema_migrations" in tables:
+                versions = [row[0] for row in conn.execute("SELECT version FROM schema_migrations")]
+                state = "ready" if versions == [SCHEMA_VERSION] else "unsupported_schema"
+            else:
+                state = "migration_required" if tables else "not_created"
+    except sqlite3.Error:
+        return {"state": "unreadable", "path": str(path), "detail": "The database cannot be read"}
+    return {"state": state, "path": str(path), "detail": None}
+
+
 @contextmanager
 def connect_db() -> Iterator[sqlite3.Connection]:
     """Open a WAL connection; callers explicitly begin read/write transactions."""

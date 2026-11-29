@@ -202,11 +202,12 @@ def test_local_cli_displays_exact_binding(monkeypatch, capsys):
 
 def test_mcp_local_errors_include_stable_code():
     """Local workflow codes survive the existing tool wrapper boundary."""
+    from mcp.server.mcpserver.exceptions import ToolError
+
     from linkedin_mcp import server
 
-    result = server.get_linkedin_draft("missing")
-    assert result["success"] is False
-    assert result["code"] == "DRAFT_NOT_FOUND"
+    with pytest.raises(ToolError, match="^DRAFT_NOT_FOUND: "):
+        server.get_linkedin_draft(draft_id="missing")
 
 
 def test_expiry_read_does_not_change_rejection(monkeypatch):

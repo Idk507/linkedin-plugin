@@ -1,5 +1,19 @@
-# Optional installable Codex desktop plugin
+# Optional plugin
 
-This plugin contains only the onboarding skill and a passive session hook. The repository-native `.agents/skills` and `.codex/` files are the primary development integration. This plugin does NOT configure a LinkedIn MCP server endpoint because the existing server is a local Windows `stdio` service with machine-specific paths and private credentials; discover/configure it on the machine explicitly. No `mcp.json` is supplied to avoid pretending it is portable.
+Skills that teach an assistant to use (`linkedin-usage`) and set up (`linkedin-mcp-onboarding`) the LinkedIn MCP server, plus a passive session reminder hook.
 
-The `plugin.json` manifest follows the portable Agent Plugins structure, with a Codex compatibility manifest under `.codex-plugin/`. Hooks are for manually installed Codex desktop use and require user review/trust. Do not submit hook-bearing packages to the public plugin directory. Before installing verify the Codex plugin workflow on your installed version.
+The plugin does **not** register or start the server. The server runs from your local checkout with your private settings, so register it as described in the [repository README](../README.md).
+
+Claude Code, from the repository folder:
+
+```powershell
+claude plugin marketplace add .
+```
+
+```powershell
+claude plugin install linkedin-mcp-engineering@linkedin-mcp
+```
+
+Codex reads the marketplace in `.agents/plugins/marketplace.json`; install steps depend on your Codex version and have not been tested.
+
+Manifests: `.claude-plugin/plugin.json` (Claude Code), `plugin.json` (portable) and `.codex-plugin/plugin.json` (older Codex). Review hook commands before trusting them. Edit `skills/linkedin-usage/SKILL.md` here, then run `uv run python scripts/sync_skills.py`.
