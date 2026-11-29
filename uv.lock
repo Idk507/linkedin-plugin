@@ -657,6 +657,7 @@ dependencies = [
     { name = "keyring" },
     { name = "mcp" },
     { name = "pydantic" },
+    { name = "pyjwt", extra = ["crypto"] },
     { name = "python-dotenv" },
     { name = "uvicorn" },
 ]
@@ -675,6 +676,7 @@ requires-dist = [
     { name = "keyring", specifier = ">=25.7.0" },
     { name = "mcp", specifier = ">=2,<3" },
     { name = "pydantic", specifier = ">=2,<3" },
+    { name = "pyjwt", extras = ["crypto"], specifier = ">=2.10,<3" },
     { name = "python-dotenv", specifier = ">=1,<2" },
     { name = "uvicorn", specifier = ">=0.54.0" },
 ]

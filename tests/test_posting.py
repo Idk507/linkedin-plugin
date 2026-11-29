@@ -66,9 +66,9 @@ def test_preparing_changes_nothing(no_external_access):
 
 
 @pytest.mark.parametrize("text,expected", [
-    ("safe‮txt", "U+202E"),
+    ("safe\u202etxt", "U+202E"),
     ("clear\x1b[2Jscreen", "U+001B"),
-    ("zero​width", "U+200B"),
+    ("zero\u200bwidth", "U+200B"),
 ])
 def test_hidden_characters_are_reported(text, expected):
     prepared = posting.prepare_post(drafts.create_draft(text)["id"])
@@ -78,7 +78,7 @@ def test_hidden_characters_are_reported(text, expected):
 
 
 def test_emoji_joiners_are_not_reported():
-    family = "\U0001f469‍\U0001f4bb at work"
+    family = "\U0001f469\u200d\U0001f4bb at work"
 
     assert posting.prepare_post(drafts.create_draft(family)["id"])["warnings"] == []
 

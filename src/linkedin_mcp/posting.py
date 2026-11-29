@@ -3,11 +3,11 @@
 Nothing here contacts LinkedIn, drives a browser or records that a post exists.
 """
 
-import unicodedata
 from typing import Any
 
 from linkedin_mcp.drafts import content_digest, get_draft
 from linkedin_mcp.storage import WorkflowError
+from linkedin_mcp.textsafety import ORDINARY, hidden_characters
 
 # The same limit drafts are saved under. LinkedIn's own counting is not verified.
 CHARACTER_LIMIT = 3000
@@ -18,18 +18,10 @@ PUBLISH_STEPS = [
     "Paste the text.",
     "Check the text and the audience, then publish it yourself.",
 ]
-# Joiners are format characters that ordinary emoji and several scripts need.
-_ALLOWED_INVISIBLE = {"\n", "\t", "\r", "‌", "‍"}
-
-
 def _warnings(text: str, utf16_length: int) -> list[str]:
     """Point out anything the user should look at before pasting."""
     found: list[str] = []
-    hidden = sorted({
-        f"U+{ord(character):04X}" for character in text
-        if character not in _ALLOWED_INVISIBLE
-        and unicodedata.category(character) in {"Cc", "Cf"}
-    })
+    hidden = hidden_characters(text, ORDINARY | {"\r"})
     if hidden:
         found.append(
             f"The text contains hidden or direction-changing characters ({', '.join(hidden)}). "

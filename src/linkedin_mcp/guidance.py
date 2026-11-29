@@ -32,9 +32,8 @@ def cli_command(program: str, arguments: str) -> str:
 
 
 SIGN_IN_STEP = (
-    "Ask the user to sign in: run `uv run --frozen --no-dev uvicorn linkedin_mcp.auth_web:app "
-    "--host 127.0.0.1 --port 8000 --no-access-log` in the repository folder, "
-    "open http://localhost:8000/connect, then stop the app."
+    "Ask the user to sign in by running this in their own terminal: "
+    f"`{cli_command('linkedin-mcp-auth', 'connect')}`."
 )
 
 

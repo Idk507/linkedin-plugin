@@ -119,7 +119,7 @@ def test_settings_priority(monkeypatch, tmp_path):
 def test_oauth_settings_load_only_on_request():
     """The server must not pull the client secret into its environment."""
     (config.data_home() / ".env").write_text(
-        "﻿LINKEDIN_LOCAL_ACCOUNT_ID=owner\n"
+        "\ufeffLINKEDIN_LOCAL_ACCOUNT_ID=owner\n"
         "LINKEDIN_CLIENT_SECRET=fake-test-secret\n"
         "UNRELATED_SETTING=ignored\n",
         encoding="utf-8",

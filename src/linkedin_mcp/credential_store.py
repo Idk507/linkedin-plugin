@@ -10,6 +10,7 @@ import time
 from typing import Any
 
 import keyring
+import keyring.errors
 
 SERVICE = "linkedin-mcp-local"
 ACCOUNT = "personal-linkedin-token"
@@ -19,26 +20,47 @@ class CredentialStoreError(RuntimeError):
     """The OS credential store or its saved record cannot be used."""
 
 
-def save_token(token_response: dict[str, Any]) -> None:
-    """Store a LinkedIn token and calculate its expiry."""
+def save_token(token_response: dict[str, Any], subject: str) -> None:
+    """Store a LinkedIn token, its expiry and the verified account subject."""
     access_token = token_response.get("access_token")
 
     if not isinstance(access_token, str) or not access_token:
         raise ValueError("LinkedIn did not return an access token")
 
+    lifetime = token_response.get("expires_in")
+    if not isinstance(lifetime, int) or isinstance(lifetime, bool) or lifetime <= 0:
+        raise ValueError("LinkedIn did not return a usable token lifetime")
+
+    if not subject:
+        raise ValueError("A verified account subject is required")
+
     record = {
         "access_token": access_token,
-        "expires_at": time.time() + int(
-            token_response.get("expires_in", 0)
-        ),
+        "expires_at": time.time() + lifetime,
         "scope": token_response.get("scope", ""),
+        "subject": subject,
     }
 
-    keyring.set_password(
-        SERVICE,
-        ACCOUNT,
-        json.dumps(record),
-    )
+    try:
+        keyring.set_password(SERVICE, ACCOUNT, json.dumps(record))
+    except Exception:
+        raise CredentialStoreError("Local credential storage is unavailable") from None
+
+
+def stored_subject() -> str | None:
+    """Return who the saved credential belongs to, even if it has expired.
+
+    Unknown or unreadable records return None, which callers treat as a change.
+    """
+    try:
+        raw = keyring.get_password(SERVICE, ACCOUNT)
+    except Exception:
+        raise CredentialStoreError("Local credential storage is unavailable") from None
+    try:
+        subject = json.loads(raw)["subject"] if raw else None
+    except (ValueError, TypeError, KeyError):
+        return None
+    return subject if isinstance(subject, str) and subject else None
 
 
 def load_token() -> dict[str, Any] | None:
@@ -71,6 +93,10 @@ def load_token() -> dict[str, Any] | None:
 def delete_token() -> None:
     """Remove the saved LinkedIn token from local storage."""
     try:
+        if keyring.get_password(SERVICE, ACCOUNT) is None:
+            return
         keyring.delete_password(SERVICE, ACCOUNT)
     except keyring.errors.PasswordDeleteError:
-        pass
+        raise CredentialStoreError("The stored credential could not be removed") from None
+    except Exception:
+        raise CredentialStoreError("Local credential storage is unavailable") from None

@@ -16,11 +16,13 @@ dependencies = [
     "fastapi>=0.162.0",
     "uvicorn>=0.54.0",
     "keyring>=25.7.0",
+    "pyjwt[crypto]>=2.10,<3",
 ]
 
 [project.scripts]
 linkedin-mcp = "linkedin_mcp.server:main"
 linkedin-mcp-approve = "linkedin_mcp.approval_cli:main"
+linkedin-mcp-auth = "linkedin_mcp.auth_cli:main"
 linkedin-mcp-migrate = "linkedin_mcp.storage:main"
 
 [dependency-groups]
