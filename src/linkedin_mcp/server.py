@@ -4,8 +4,10 @@
 import logging
 
 from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 
 from linkedin_mcp.capabilities import get_capability_manifest
+from linkedin_mcp.config import load_settings
 from linkedin_mcp.credential_store import load_token
 from linkedin_mcp.linkedin_client import (
     LinkedInAPIError,
@@ -170,7 +172,10 @@ def get_linkedin_draft(draft_id: str) -> dict:
 @mcp.tool()
 def list_linkedin_drafts(limit: int = 20) -> list[dict]:
     """List local drafts without accessing LinkedIn's API."""
-    return list_drafts(limit)
+    try:
+        return list_drafts(limit)
+    except WorkflowError as exc:
+        raise ToolError(f"{exc.code}: {exc}") from None
 
 
 @mcp.tool()
@@ -245,5 +250,15 @@ def check_linkedin_author_identity() -> dict:
 
 
 
-if __name__ == "__main__":
+def main() -> None:
+    """Load local settings and serve MCP over stdio."""
+    try:
+        load_settings()
+    except WorkflowError as exc:
+        logger.error("%s: %s", exc.code, exc)
+        raise SystemExit(1) from None
     mcp.run(transport="stdio")
+
+
+if __name__ == "__main__":
+    main()

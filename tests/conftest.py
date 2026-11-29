@@ -5,6 +5,22 @@ from ipaddress import ip_address
 
 import pytest
 
+from linkedin_mcp import config, storage
+
+SETTINGS = (*config.LOCAL_SETTINGS, *config.OAUTH_SETTINGS, "LINKEDIN_MCP_ENV_FILE")
+
+
+@pytest.fixture(autouse=True)
+def isolated_settings(monkeypatch, tmp_path_factory):
+    """Never read the developer's settings files, credentials config or drafts."""
+    for name in SETTINGS:
+        # Setting first makes monkeypatch restore the variable after the test.
+        monkeypatch.setenv(name, "")
+        monkeypatch.delenv(name)
+    monkeypatch.setenv("LINKEDIN_MCP_HOME", str(tmp_path_factory.mktemp("linkedin-home")))
+    monkeypatch.setattr(config, "source_checkout", lambda: None)
+    monkeypatch.setattr(storage, "source_checkout", lambda: None)
+
 
 @pytest.fixture(autouse=True)
 def deny_network(monkeypatch):

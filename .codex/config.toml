@@ -9,3 +9,9 @@ hooks = true
 
 [agents]
 max_concurrent_threads_per_session = 3
+
+# Starts the local LinkedIn MCP server. It needs uv on PATH.
+[mcp_servers.linkedin]
+command = "uv"
+args = ["run", "--frozen", "--no-dev", "linkedin-mcp"]
+startup_timeout_sec = 60

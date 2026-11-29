@@ -1,6 +1,18 @@
 # Evidence-based current status
 
-Updated: 2026-11-03. Gate A freshly inspected; see `docs/REPO_AUDIT.md`.
+Updated: 2026-11-29. Client compatibility Phase 1 (`plans/CLIENT_COMPATIBILITY_PLAN.md`).
+
+**Current gate:** Client compatibility Phase 1 implemented and stopped for review; no Phase 2 or publishing gate work started.
+
+**Phase 1 observed:** `linkedin-mcp`, `linkedin-mcp-approve` and `linkedin-mcp-migrate` entry points; shared settings loading; default database in `~/.linkedin-mcp`; an existing launch-folder or checkout database now returns `DATABASE_CHOICE_REQUIRED` and is not touched; `.mcp.json` and `.codex/config.toml` register the server. `uv run pytest`: **83 passed**; `uv run ruff check .` passed (rules E4, E7, E9, F); `uv run mypy src` passed (14 files). On a fresh copy of the files with throwaway client settings: Claude Code 2.1.332 `mcp list` reported Connected using the project launch arguments at local scope, from the root and a subfolder; the project entry itself showed Pending approval. Codex CLI 0.92.0 listed the project and user entries; the same launch commands completed an SDK stdio handshake (14 tools).
+
+**Phase 1 not verified:** live Claude Code or Codex conversations; approval of the project `.mcp.json` entry; Codex later than 0.92.0; Claude Desktop, Cursor, VS Code; real settings, database, keyring, OAuth or LinkedIn calls.
+
+**Rollout still needed:** the owner must choose the database (see README) and, for a legacy schema, approve the backed-up migration.
+
+## Gate B record (2026-11-03)
+
+Gate A freshly inspected; see `docs/REPO_AUDIT.md`.
 
 **Gate B implementation verified (review pending):** see `docs/GATE_B.md` and its acceptance plan. Added versioned explicit backed-up migration, local account namespaces, immutable revision/canonical approval snapshots and transactional local decisions/expiry. Final `uv run pytest -v`: **47 passed in 6.37s**, exit 0. Migration tested on temporary databases and a copy of the actual DB; original schema/rows unchanged. Original DB still needs explicit migration before upgraded draft/approval tools can use it. OAuth/profile/credential/author/capability modules remain byte-identical to the source backup; all 14 tool names retained. No live publishing path added. Local account namespaces are not verified OAuth identity; local CLI decisions are not authenticated write authorization.
 
@@ -10,6 +22,6 @@ Updated: 2026-11-03. Gate A freshly inspected; see `docs/REPO_AUDIT.md`.
 
 **Not verified or absent:** live posts; authorized Person URN; true concurrency guarantees; account-scoped multiuser storage; remote ChatGPT connection; independently authenticated approval actor; durable one-time publication claim. Source tree and current full offline suite are now verified in the audit.
 
-**Current gate:** B implemented and stopped for review; no C work started. Gate numbering follows `plans/EXECUTION_PLAN.md` (B storage/approval safety, C official API feasibility), resolving the blueprint numbering conflict for this work. Original DB rollout is pending explicit migration; no live publication is authorized.
+**Gate B position (2026-11-03):** B implemented and stopped for review; no C work started. Gate numbering follows `plans/EXECUTION_PLAN.md` (B storage/approval safety, C official API feasibility), resolving the blueprint numbering conflict for this work. Original DB rollout is pending explicit migration; no live publication is authorized.
 
 **Instructions:** Update only after actual observation and tests. Never downgrade blockers based on assumption.

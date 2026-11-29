@@ -9,6 +9,7 @@ from linkedin_mcp.approvals import (
     decide_approval,
     get_approval,
 )
+from linkedin_mcp.config import load_settings
 
 
 def main() -> int:
@@ -24,6 +25,7 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
+        load_settings()
         approval = get_approval(args.approval_id)
 
         if approval["status"] != "PENDING":

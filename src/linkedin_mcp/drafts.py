@@ -8,7 +8,7 @@ from typing import Any
 
 # Preserve existing public imports.
 from linkedin_mcp.storage import (
-    WorkflowError, account_id, connect_db, database_path, initialize_storage,
+    WorkflowError, account_id, connect_db, initialize_storage,
 )
 
 
