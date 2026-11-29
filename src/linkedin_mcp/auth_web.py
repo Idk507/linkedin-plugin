@@ -1,18 +1,24 @@
+"""Local LinkedIn OAuth 2.0 authorization-code callback application.
 
-"""Local LinkedIn OAuth 2.0 authorization-code callback application."""
+Run it with `linkedin-mcp-auth`, which binds to loopback and disables the
+access log so authorization codes are not written anywhere.
+"""
 
 import os
 import secrets
+import sqlite3
 import time
-from urllib.parse import urlencode
+from urllib.parse import SplitResult, urlencode, urlsplit
 
 import httpx
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import RedirectResponse, PlainTextResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import PlainTextResponse, RedirectResponse
 
+from linkedin_mcp.approvals import expire_open_approvals
 from linkedin_mcp.config import load_settings
-from linkedin_mcp.credential_store import save_token
+from linkedin_mcp.credential_store import CredentialStoreError, save_token, stored_subject
 from linkedin_mcp.errors import WorkflowError
+from linkedin_mcp.oidc import verify_id_token
 
 app = FastAPI(
     title="LinkedIn MCP Local OAuth",
@@ -23,10 +29,23 @@ app = FastAPI(
 
 AUTHORIZE_URL = "https://www.linkedin.com/oauth/v2/authorization"
 TOKEN_URL = "https://www.linkedin.com/oauth/v2/accessToken"
+LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1"})
+FLOW_COOKIE = "linkedin_mcp_flow"
+FLOW_SECONDS = 600
 
-# Only one pending authorization is supported in this local POC.
+# Only one pending authorization is supported in this local application.
 pending_state: str | None = None
+pending_browser: str | None = None
 pending_expiry: float = 0.0
+
+
+def _valid_redirect(redirect: SplitResult) -> bool:
+    """Allow HTTPS, or plain HTTP on this machine only, without user information."""
+    if not redirect.hostname or "@" in redirect.netloc:
+        return False
+    if redirect.scheme == "https":
+        return True
+    return redirect.scheme == "http" and redirect.hostname in LOOPBACK_HOSTS
 
 
 def get_config() -> tuple[str, str, str, str]:
@@ -39,20 +58,19 @@ def get_config() -> tuple[str, str, str, str]:
     client_id = os.getenv("LINKEDIN_CLIENT_ID", "").strip()
     client_secret = os.getenv("LINKEDIN_CLIENT_SECRET", "").strip()
     redirect_uri = os.getenv("LINKEDIN_REDIRECT_URI", "").strip()
-    scopes = os.getenv(
-        "LINKEDIN_SCOPES",
-        "openid profile email",
-    ).strip()
+    scopes = os.getenv("LINKEDIN_SCOPES", "").strip() or "openid profile email"
 
-    if not all((client_id, client_secret, redirect_uri, scopes)):
+    if not all((client_id, client_secret, redirect_uri)):
         raise HTTPException(
             status_code=500,
             detail="LinkedIn OAuth configuration is incomplete",
         )
 
-    if not redirect_uri.startswith(
-        ("http://localhost:", "https://")
-    ):
+    try:
+        accepted = _valid_redirect(urlsplit(redirect_uri))
+    except ValueError:
+        accepted = False
+    if not accepted:
         raise HTTPException(
             status_code=500,
             detail="Invalid configured OAuth redirect URI",
@@ -61,15 +79,33 @@ def get_config() -> tuple[str, str, str, str]:
     return client_id, client_secret, redirect_uri, scopes
 
 
+def _require_expected_host(request: Request, redirect_uri: str) -> None:
+    """Reject requests addressed to another host name, such as DNS rebinding."""
+    if request.url.hostname not in LOOPBACK_HOSTS | {urlsplit(redirect_uri).hostname}:
+        raise HTTPException(status_code=400, detail="Unexpected host")
+
+
+def http_client() -> httpx.Client:
+    """Create the outbound client; tests replace this boundary."""
+    return httpx.Client(timeout=20.0)
+
+
 @app.get("/connect")
-def connect() -> RedirectResponse:
-    """Start the LinkedIn authorization-code flow."""
-    global pending_state, pending_expiry
+def connect(request: Request) -> RedirectResponse:
+    """Start the authorization-code flow for this browser."""
+    global pending_state, pending_browser, pending_expiry
 
     client_id, _, redirect_uri, scopes = get_config()
+    _require_expected_host(request, redirect_uri)
+
+    redirect = urlsplit(redirect_uri)
+    # The cookie must be set on the same host name that receives the callback.
+    if request.url.hostname != redirect.hostname:
+        return RedirectResponse(f"{redirect.scheme}://{redirect.netloc}/connect", status_code=302)
 
     pending_state = secrets.token_urlsafe(32)
-    pending_expiry = time.monotonic() + 600
+    pending_browser = secrets.token_urlsafe(32)
+    pending_expiry = time.monotonic() + FLOW_SECONDS
 
     params = {
         "response_type": "code",
@@ -79,75 +115,97 @@ def connect() -> RedirectResponse:
         "scope": scopes,
     }
 
-    url = f"{AUTHORIZE_URL}?{urlencode(params)}"
+    response = RedirectResponse(f"{AUTHORIZE_URL}?{urlencode(params)}", status_code=302)
+    response.set_cookie(
+        FLOW_COOKIE, pending_browser, max_age=FLOW_SECONDS, httponly=True,
+        samesite="lax", secure=redirect.scheme == "https",
+    )
+    return response
 
-    return RedirectResponse(url, status_code=302)
+
+def _matches(received: str | None, expected: str | None) -> bool:
+    """Compare in constant time, including non-ASCII input."""
+    if received is None or expected is None:
+        return False
+    return secrets.compare_digest(
+        received.encode("utf-8", "surrogatepass"), expected.encode("utf-8")
+    )
+
+
+def _complete_sign_in(code: str, client_id: str, client_secret: str, redirect_uri: str) -> None:
+    """Exchange the code, establish who signed in and store the credential."""
+    with http_client() as client:
+        response = client.post(
+            TOKEN_URL,
+            data={
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": redirect_uri,
+                "client_id": client_id,
+                "client_secret": client_secret,
+            },
+        )
+        response.raise_for_status()
+        token_response = response.json()
+        if not isinstance(token_response, dict):
+            raise ValueError("Unexpected token response")
+        subject = verify_id_token(token_response.get("id_token"), client_id, client)
+
+    # Reviews made under another or unknown account must not survive. This runs
+    # first so a failure leaves the previous credential in place.
+    if stored_subject() != subject:
+        expire_open_approvals()
+    save_token(token_response, subject)
 
 
 @app.get("/auth/linkedin/callback")
 def callback(
+    request: Request,
     code: str | None = None,
     state: str | None = None,
     error: str | None = None,
 ) -> PlainTextResponse:
-    """Validate OAuth state and exchange the one-time code."""
-    global pending_state, pending_expiry
+    """Validate state and browser, then exchange the one-time code."""
+    global pending_state, pending_browser, pending_expiry
 
-    valid_state = (
-        state is not None
-        and pending_state is not None
-        and secrets.compare_digest(state, pending_state)
+    valid = (
+        _matches(state, pending_state)
+        and _matches(request.cookies.get(FLOW_COOKIE), pending_browser)
         and time.monotonic() < pending_expiry
     )
 
+    # A request that does not match leaves the real pending sign-in untouched.
+    if not valid:
+        raise HTTPException(status_code=403, detail="Invalid or expired OAuth state")
+
     # Invalidate the state before any external network request.
-    pending_state = None
+    pending_state = pending_browser = None
     pending_expiry = 0.0
 
-    if not valid_state:
-        raise HTTPException(
-            status_code=403,
-            detail="Invalid or expired OAuth state",
-        )
-
     if error:
-        raise HTTPException(
-            status_code=400,
-            detail="LinkedIn authorization was not completed",
-        )
+        raise HTTPException(status_code=400, detail="LinkedIn authorization was not completed")
 
     if not code:
-        raise HTTPException(
-            status_code=400,
-            detail="LinkedIn authorization code is missing",
-        )
+        raise HTTPException(status_code=400, detail="LinkedIn authorization code is missing")
 
     client_id, client_secret, redirect_uri, _ = get_config()
+    _require_expected_host(request, redirect_uri)
 
     try:
-        with httpx.Client(timeout=20.0) as client:
-            response = client.post(
-                TOKEN_URL,
-                data={
-                    "grant_type": "authorization_code",
-                    "code": code,
-                    "redirect_uri": redirect_uri,
-                    "client_id": client_id,
-                    "client_secret": client_secret,
-                },
-            )
-            response.raise_for_status()
-            token_response = response.json()
-
-        save_token(token_response)
-
-    except (httpx.HTTPError, ValueError, RuntimeError):
+        _complete_sign_in(code, client_id, client_secret, redirect_uri)
+    except WorkflowError as exc:
+        raise HTTPException(status_code=409, detail=f"{exc.code}: {exc}") from None
+    except (httpx.HTTPError, ValueError, CredentialStoreError, sqlite3.Error, OSError):
         raise HTTPException(
             status_code=502,
-            detail="LinkedIn token exchange or storage failed",
+            detail="LinkedIn sign-in could not be verified or stored",
         ) from None
 
-    return PlainTextResponse(
-        "LinkedIn authorization successful. "
-        "Return to MCP Inspector and run get_my_profile."
+    page = PlainTextResponse(
+        "LinkedIn sign-in successful. Close this window and return to your assistant."
     )
+    page.delete_cookie(FLOW_COOKIE)
+    on_complete = getattr(app.state, "on_complete", None)
+    if on_complete is not None:
+        on_complete()
+    return page

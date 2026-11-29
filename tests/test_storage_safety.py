@@ -192,6 +192,7 @@ def test_local_cli_displays_exact_binding(monkeypatch, capsys):
     approval = approvals.create_approval(drafts.create_draft("CLI review")["id"])
     monkeypatch.setattr("sys.argv", ["approval_cli", approval["id"]])
     monkeypatch.setattr("builtins.input", lambda prompt: "APPROVE")
+    monkeypatch.setattr(approval_cli, "_interactive", lambda: True)
     assert approval_cli.main() == 0
     output = capsys.readouterr().out
     assert approval["canonical_payload"] in output

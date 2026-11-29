@@ -11,7 +11,13 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from linkedin_mcp.drafts import _get_draft, content_digest
-from linkedin_mcp.storage import WorkflowError, account_id, connect_db, initialize_storage
+from linkedin_mcp.storage import (
+    WorkflowError,
+    account_id,
+    connect_db,
+    initialize_storage,
+    storage_status,
+)
 
 APPROVAL_TTL_MINUTES = 15
 
@@ -79,6 +85,27 @@ def _expire(conn: sqlite3.Connection, approval: dict[str, Any], now: datetime) -
         conn.execute("UPDATE publish_approvals SET status = 'EXPIRED' WHERE id = ? AND account_id = ?",
                      (approval['id'], approval['account_id']))
         approval['status'] = 'EXPIRED'
+
+
+def expire_open_approvals() -> int:
+    """Expire every undecided or approved review, for all local namespaces.
+
+    Used when the signed-in account changes or disconnects. Storage that cannot
+    hold a usable review needs nothing; any other problem fails closed.
+    """
+    storage = storage_status()
+    if storage['state'] in {'not_created', 'migration_required'}:
+        return 0
+    if storage['state'] != 'ready':
+        raise WorkflowError(
+            'STORAGE_NOT_READY',
+            storage['detail'] or 'Local storage is not ready, so open reviews cannot be expired',
+        )
+    with connect_db() as conn:
+        conn.execute('BEGIN IMMEDIATE')
+        cursor = conn.execute("""UPDATE publish_approvals SET status = 'EXPIRED'
+            WHERE status IN ('PENDING', 'APPROVED')""")
+        return cursor.rowcount
 
 
 def create_approval(draft_id: str) -> dict[str, Any]:

@@ -122,15 +122,21 @@ uv run --frozen linkedin-mcp-migrate --database C:\path\to\linkedin_drafts.db --
 ## Sign in to LinkedIn
 
 1. Put `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` and `LINKEDIN_REDIRECT_URI` in one of the settings files. The redirect URI must match your LinkedIn app, for example `http://localhost:8000/auth/linkedin/callback`.
-2. Start the sign-in app. Keep `--no-access-log`, otherwise the one-time authorization code is written to the log.
+2. Run the sign-in command in your own terminal. It opens your browser, listens on this machine only, writes no access log and exits after sign-in.
 
    ```powershell
-   uv run --frozen --no-dev uvicorn linkedin_mcp.auth_web:app --host 127.0.0.1 --port 8000 --no-access-log
+   uv run --frozen linkedin-mcp-auth connect
    ```
 
-3. Open `http://localhost:8000/connect`, approve, then stop the app with Ctrl+C.
+3. Approve on LinkedIn, using the same browser window. Add `--no-browser` to open the printed address yourself.
 
-The token is stored in your operating system's credential store and expires. Sign in again when tools report that you are not connected.
+The redirect URI must be `http://localhost:<port>/auth/linkedin/callback` (or `127.0.0.1`). Sign-in needs the `openid` scope: LinkedIn's signed ID token is checked and the account ID it names is stored with the token in your operating system's credential store. Signing in as a different account expires open approval reviews. Sign in again when tools report that you are not connected. If you signed in with an earlier version, sign in once more so the account is recorded.
+
+To remove the stored credential and expire open reviews:
+
+```powershell
+uv run --frozen linkedin-mcp-auth disconnect
+```
 
 ## Use it
 
@@ -156,7 +162,7 @@ The approval tools exercise a local review flow and send nothing to LinkedIn. Af
 uv run --frozen linkedin-mcp-approve <APPROVAL_ID>
 ```
 
-Typing `APPROVE` approves it; anything else rejects it. If the ID starts with `-`, put `--` before it. This is **not** authentication: a program with terminal access could run the same command.
+Typing `APPROVE` approves it; any other answer rejects it, and closing the input decides nothing. If the ID starts with `-`, put `--` before it. The command requires an interactive terminal (PowerShell or Windows Terminal; Git Bash's default window may be refused) and shows hidden characters as `<U+XXXX>`. This is **not** authentication: a program running as you could still approve or change the database.
 
 ## Development
 

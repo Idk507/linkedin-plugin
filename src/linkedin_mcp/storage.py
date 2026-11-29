@@ -8,6 +8,7 @@ import argparse
 import hashlib
 import os
 import sqlite3
+import time
 from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Iterator
@@ -86,6 +87,24 @@ def storage_status() -> dict[str, str | None]:
     return {"state": state, "path": str(path), "detail": None}
 
 
+def _enable_wal(conn: sqlite3.Connection, timeout: float = 10.0) -> None:
+    """Switch to WAL, retrying while other first-run processes hold the file.
+
+    SQLite reports this particular lock at once instead of using busy_timeout.
+    """
+    deadline = time.monotonic() + timeout
+    delay = 0.01
+    while True:
+        try:
+            conn.execute("PRAGMA journal_mode=WAL")
+            return
+        except sqlite3.OperationalError as exc:
+            if "locked" not in str(exc) or time.monotonic() >= deadline:
+                raise
+            time.sleep(delay)
+            delay = min(delay * 2, 0.2)
+
+
 @contextmanager
 def connect_db() -> Iterator[sqlite3.Connection]:
     """Open a WAL connection; callers explicitly begin read/write transactions."""
@@ -95,7 +114,7 @@ def connect_db() -> Iterator[sqlite3.Connection]:
     conn.row_factory = sqlite3.Row
     try:
         conn.execute("PRAGMA busy_timeout=10000")
-        conn.execute("PRAGMA journal_mode=WAL")
+        _enable_wal(conn)
         yield conn
         conn.commit()
     except Exception:

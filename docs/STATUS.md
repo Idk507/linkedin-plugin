@@ -1,8 +1,16 @@
 # Evidence-based current status
 
-Updated: 2026-11-29. Client compatibility Phase 3 (`plans/CLIENT_COMPATIBILITY_PLAN.md`).
+Updated: 2026-11-29. Client compatibility Phase 4 (`plans/CLIENT_COMPATIBILITY_PLAN.md`).
 
-**Current gate:** Client compatibility Phase 3 implemented, stopped for review. Live-session acceptance for Phases 2 and 3 has not been run. No Phase 4 or publishing gate work started.
+**Current gate:** Client compatibility Phase 4 implemented, stopped for review. Phases 1 to 3 are merged. Live-session acceptance for Phases 2 and 3 and a real sign-in with Phase 4 have not been observed. No publishing gate work started.
+
+**Phase 4 observed:** `linkedin-mcp-auth connect` and `disconnect`; browser-bound single-use state; host and redirect checks; ID token signature, issuer, audience and expiry checks with the subject stored; open reviews expire on account change or disconnect; review screen reveals hidden characters, refuses non-interactive input; first-run WAL retry (a 320-call reproduction went from 81 `database is locked` errors to 0). `uv run pytest`: **201 passed**; `ruff check .` and `mypy src` (21 files) passed. The real command served `/connect` on loopback with fake settings, rejected a forged callback and logged no code.
+
+**Phase 4 not verified:** any real LinkedIn sign-in, real ID token or key endpoint, real OS credential store, browser cookie behaviour, or review in a real console.
+
+**Still open:** a process running as the same user can read the token or edit the database; local review is not authenticated approval.
+
+## Phase 3 record (merged)
 
 **Phase 3 observed:** read-only `prepare_linkedin_post` returns exact draft text, integrity and length checks, warnings and manual steps (15 tools). `uv run pytest`: **154 passed**; `ruff check .` and `mypy src` (18 files) passed. A stdio session with a temporary database created a draft and prepared it. Tests show preparing makes no HTTP request or credential read, and the only HTTP write call in `src` is the OAuth token exchange.
 
