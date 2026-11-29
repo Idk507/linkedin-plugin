@@ -35,9 +35,9 @@ def evaluate(payload: dict[str, Any]) -> str | None:
     if not isinstance(args, dict):
         return None
     if name in SHELL_TOOLS:
-        keys, rules = ("command",), SHELL_RULES + CONTENT_RULES
+        keys, rules = ("command", "cmd"), SHELL_RULES + CONTENT_RULES
     elif name in PATCH_TOOLS:
-        keys, rules = ("command", "content", "new_string"), CONTENT_RULES
+        keys, rules = ("command", "patch", "input", "content", "new_string"), CONTENT_RULES
     else:
         return None
     for key in keys:

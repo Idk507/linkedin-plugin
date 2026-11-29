@@ -6,6 +6,8 @@ Updated: 2026-11-29. Client compatibility Phase 2 (`plans/CLIENT_COMPATIBILITY_P
 
 **Phase 2 observed:** server instructions and version; annotations, parameter descriptions and output schemas on all 14 tools; one error shape with next step; two prompts; usage skill and Claude Code skill copies; plugin manifests, marketplaces and hooks fixed; wider Codex guard. `uv run pytest`: **117 passed**; `ruff check .` and `mypy src` (17 files) passed. All three hook commands ran from a subfolder under cmd and Git Bash. Claude Code 2.1.332 with throwaway settings validated and installed the plugin (2 skills, 1 hook) and reported the server Connected.
 
+**Phase 2 review fixes (PR 2):** shell-safe migration command with unused backup name; guard reads `cmd` and `patch` fields; stricter storage status and degraded health; schema violations use the shared error shape; published content limit; operation IDs. `uv run pytest`: **141 passed**; ruff and mypy passed. The client tooling checks above predate these fixes.
+
 **Phase 2 not verified:** live Claude Code or Codex conversations (the plan's acceptance condition); hooks firing inside either assistant; Codex plugin install and any Codex later than 0.92.0; real settings, database, keyring, OAuth or LinkedIn calls.
 
 ## Phase 1 record (merged)

@@ -63,3 +63,14 @@ def test_blocks_high_risk_actions(tool, command):
 def test_allows_reading_and_editing_source(tool, command):
     """Searching and editing source stays possible."""
     assert not blocked(tool, command=command)
+
+
+@pytest.mark.parametrize("tool,tool_input", [
+    ("exec_command", {"cmd": "linkedin-mcp-approve abc"}),
+    ("shell", {"command": ["rm", ".env"]}),
+    ("apply_patch", {"patch": "*** Delete File: .env"}),
+    ("apply_patch", {"input": "+LINKEDIN_LIVE_PUBLISH_ENABLED=true"}),
+])
+def test_blocks_alternative_argument_fields(tool, tool_input):
+    """Argument names differ between assistant versions."""
+    assert blocked(tool, **tool_input)

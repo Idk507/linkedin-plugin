@@ -3,10 +3,12 @@
 import functools
 import logging
 import re
+import secrets
 import sqlite3
 from typing import Any, Callable, ParamSpec, TypeVar
 
 from mcp.server.mcpserver.exceptions import ToolError
+from pydantic import ValidationError
 
 from linkedin_mcp.credential_store import CredentialStoreError
 from linkedin_mcp.guidance import SIGN_IN_STEP, approval_step, storage_next_step
@@ -37,7 +39,16 @@ NEXT_STEPS = {
     "CREDENTIAL_UNAVAILABLE": "Ask the user to check the OS credential store and sign in again.",
     "STORAGE_ERROR": "Call health_check for the database location and state.",
     "INTERNAL_ERROR": "Tell the user and check the server log.",
+    "INVALID_ARGUMENT": "Correct the arguments to match the tool's input schema.",
+    "DATABASE_CHOICE_REQUIRED": "Ask the user to choose the database as described, then restart.",
+    "SCHEMA_UNSUPPORTED": "Ask the user to check the database shown by health_check. Do not edit it.",
 }
+ARGUMENT_CODES = {"content": "INVALID_CONTENT", "limit": "INVALID_LIMIT"}
+
+
+def new_operation_id() -> str:
+    """Identify one failure in both the client message and the server log."""
+    return secrets.token_hex(6)
 
 
 def _next_step(code: str, arguments: dict[str, Any]) -> str:
@@ -51,11 +62,25 @@ def _next_step(code: str, arguments: dict[str, Any]) -> str:
     return NEXT_STEPS.get(code, "")
 
 
-def _failure(code: str, message: str, arguments: dict[str, Any]) -> ToolError:
-    """Format the error returned to the client with `isError` set."""
+def _failure(
+    tool: str, code: str, message: str, arguments: dict[str, Any], cause: str = "",
+) -> ToolError:
+    """Log the failure and format the error returned with `isError` set."""
+    operation = new_operation_id()
+    logger.warning("operation=%s tool=%s code=%s %s", operation, tool, code, cause)
     step = _next_step(code, arguments)
     suffix = f" Next step: {step}" if step else ""
-    return ToolError(f"{code}: {message.rstrip('.')}.{suffix}")
+    return ToolError(f"{code}: {message.rstrip('.')}.{suffix} [operation {operation}]")
+
+
+def invalid_arguments(tool: str, error: ValidationError) -> ToolError:
+    """Report schema violations by field name, never echoing the rejected values."""
+    problems = {".".join(str(part) for part in item["loc"]): item["msg"] for item in error.errors()}
+    code = next(
+        (ARGUMENT_CODES[name] for name in problems if name in ARGUMENT_CODES), "INVALID_ARGUMENT"
+    )
+    message = "; ".join(f"{name}: {text}" for name, text in sorted(problems.items()))
+    return _failure(tool, code, message, {})
 
 
 def reports_errors(function: Callable[Params, Result]) -> Callable[Params, Result]:
@@ -63,20 +88,18 @@ def reports_errors(function: Callable[Params, Result]) -> Callable[Params, Resul
 
     @functools.wraps(function)
     def wrapper(*args: Params.args, **kwargs: Params.kwargs) -> Result:
+        name = function.__name__
         try:
             return function(*args, **kwargs)
         except (WorkflowError, LinkedInAPIError) as exc:
-            logger.warning("%s failed: %s", function.__name__, exc.code)
-            raise _failure(exc.code, str(exc), kwargs) from None
+            raise _failure(name, exc.code, str(exc), kwargs) from None
         except CredentialStoreError as exc:
-            logger.warning("%s failed: credential store", function.__name__)
-            raise _failure("CREDENTIAL_UNAVAILABLE", str(exc), kwargs) from None
+            raise _failure(name, "CREDENTIAL_UNAVAILABLE", str(exc), kwargs) from None
         except (sqlite3.Error, OSError) as exc:
-            logger.warning("%s failed: %s", function.__name__, type(exc).__name__)
             message = "Local storage could not be read or written"
-            raise _failure("STORAGE_ERROR", message, kwargs) from None
+            raise _failure(name, "STORAGE_ERROR", message, kwargs, type(exc).__name__) from None
         except Exception as exc:
-            logger.error("%s failed: %s", function.__name__, type(exc).__name__)
-            raise _failure("INTERNAL_ERROR", "The tool could not complete", kwargs) from None
+            message = "The tool could not complete"
+            raise _failure(name, "INTERNAL_ERROR", message, kwargs, type(exc).__name__) from None
 
     return wrapper

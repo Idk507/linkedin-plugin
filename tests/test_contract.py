@@ -2,6 +2,7 @@
 
 import asyncio
 import importlib.util
+import re
 import sqlite3
 from pathlib import Path
 from typing import Any
@@ -9,7 +10,17 @@ from typing import Any
 import pytest
 from mcp import Client
 
-from linkedin_mcp import approvals, author_identity, capabilities, config, credential_store, server
+from linkedin_mcp import (
+    approvals,
+    author_identity,
+    capabilities,
+    config,
+    credential_store,
+    guidance,
+    server,
+    tool_errors,
+)
+from linkedin_mcp.linkedin_client import LinkedInAPIError
 
 EXPECTED = {
     # name: (read only, destructive, calls LinkedIn)
@@ -211,3 +222,109 @@ def test_skill_copies_match():
 
     for source, copy in module.copies():
         assert copy.read_bytes() == source.read_bytes(), copy
+
+
+@pytest.mark.parametrize("tool,arguments,code", [
+    ("list_linkedin_drafts", {"limit": 1000}, "INVALID_LIMIT"),
+    ("create_linkedin_draft", {"content": "   "}, "INVALID_CONTENT"),
+    ("get_linkedin_draft", {}, "INVALID_ARGUMENT"),
+    ("update_linkedin_draft", {"draft_id": "x", "content": "y", "expected_revision": 0},
+     "INVALID_ARGUMENT"),
+])
+def test_schema_violations_use_the_same_error_shape(tool, arguments, code):
+    text = failure(tool, **arguments)
+
+    assert text.startswith(f"{code}: ")
+    assert "Next step: " in text and "[operation " in text
+
+
+def test_rejected_values_are_not_echoed():
+    text = failure("create_linkedin_draft", content="private-marker " * 300)
+
+    assert "private-marker" not in text
+
+
+def test_content_limit_is_published_and_applies_after_trimming():
+    tools = run(lambda client: client.list_tools()).tools
+    schema = next(t for t in tools if t.name == "create_linkedin_draft").input_schema
+
+    assert schema["properties"]["content"]["maxLength"] == 3000
+    padded = call("create_linkedin_draft", content="  " + "x" * 3000 + "  ")
+    assert len(padded.structured_content["content"]) == 3000
+
+
+def test_operation_id_links_message_and_log(caplog):
+    text = failure("get_linkedin_draft", draft_id="missing")
+
+    operation = text.rsplit("[operation ", 1)[1].rstrip("]")
+    assert f"operation={operation} tool=get_linkedin_draft code=DRAFT_NOT_FOUND" in caplog.text
+
+
+def test_every_workflow_code_has_a_next_step():
+    source = Path(__file__).resolve().parents[1] / "src" / "linkedin_mcp"
+    codes: set[str] = set()
+    for module in source.glob("*.py"):
+        text = module.read_text(encoding="utf-8")
+        for match in re.finditer(r"WorkflowError\(", text):
+            window = text[match.end():match.end() + 200].split("\n\n")[0]
+            codes.update(re.findall(r"""['"]([A-Z]+(?:_[A-Z]+)+)['"]""", window))
+
+    assert {"DATABASE_CHOICE_REQUIRED", "SCHEMA_UNSUPPORTED"} <= codes
+    # These two are built from the current state or request.
+    dynamic = {"MIGRATION_REQUIRED", "APPROVAL_REQUIRED"}
+    assert not codes - set(tool_errors.NEXT_STEPS) - dynamic
+
+
+def test_incomplete_schema_is_not_ready():
+    connection = sqlite3.connect(config.data_home() / config.DATABASE_NAME)
+    connection.execute("CREATE TABLE schema_migrations (version INTEGER)")
+    connection.execute("INSERT INTO schema_migrations VALUES (1)")
+    connection.commit()
+    connection.close()
+
+    health = call("health_check").structured_content
+
+    assert health["database_state"] == "unsupported_schema"
+    assert health["status"] == "degraded"
+
+
+def test_directory_as_database_is_unreadable():
+    (config.data_home() / config.DATABASE_NAME).mkdir()
+
+    health = call("health_check").structured_content
+
+    assert health["database_state"] == "unreadable" and health["status"] == "degraded"
+
+
+@pytest.mark.parametrize("code", ["UPSTREAM_FORBIDDEN", "RATE_LIMITED", "LINKEDIN_REQUEST_FAILED"])
+def test_verification_failures_include_a_next_step(monkeypatch, code):
+    def fail():
+        raise LinkedInAPIError("failed", code=code)
+
+    monkeypatch.setattr(server, "fetch_linkedin_profile", fail)
+    result = call("verify_linkedin_connection").structured_content
+
+    assert result["verified"] is False and result["next_step"]
+
+
+@pytest.mark.parametrize("value", [
+    'a"; Remove-Item x; "', "a$(whoami)", "a`n", "a\nb", "a”; calc", "trailing\\",
+])
+def test_migration_command_never_embeds_unsafe_values(value):
+    step = guidance.migration_step(value, value)
+
+    # A derived backup name may be safe even when the raw value is not.
+    assert f'"{value}"' not in step
+    assert '--database "<database path>"' in step
+    assert '--legacy-account-id "<account ID>"' in step
+
+
+def test_migration_command_keeps_ordinary_values_and_unused_backup(tmp_path):
+    database = tmp_path / "My Drafts (old).db"
+    Path(f"{database}.backup").write_bytes(b"earlier attempt")
+
+    step = guidance.migration_step(str(database), "local-single-user")
+
+    assert f'--database "{database}"' in step
+    assert f'--backup "{database}.backup2"' in step
+

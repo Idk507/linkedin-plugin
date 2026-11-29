@@ -5,8 +5,10 @@ from importlib import metadata
 from typing import Annotated, Any, cast
 
 from mcp.server import MCPServer
-from mcp.types import ToolAnnotations
-from pydantic import Field
+from mcp.server.mcpserver import Context
+from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
+from mcp.types import CallToolResult, InputRequiredResult, ToolAnnotations
+from pydantic import Field, StringConstraints, ValidationError
 
 from linkedin_mcp import schemas
 from linkedin_mcp.approvals import create_approval, dry_run_publish, get_approval
@@ -19,7 +21,12 @@ from linkedin_mcp.guidance import SIGN_IN_STEP, approval_step, storage_next_step
 from linkedin_mcp.linkedin_client import LinkedInAPIError
 from linkedin_mcp.linkedin_client import get_my_profile as fetch_linkedin_profile
 from linkedin_mcp.storage import WorkflowError, storage_status
-from linkedin_mcp.tool_errors import reports_errors
+from linkedin_mcp.tool_errors import (
+    NEXT_STEPS,
+    invalid_arguments,
+    new_operation_id,
+    reports_errors,
+)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -56,7 +63,22 @@ def _version() -> str:
         return "unknown"
 
 
-mcp = MCPServer("LinkedIn MCP Assistant", instructions=INSTRUCTIONS, version=_version())
+class LinkedInServer(MCPServer):
+    """Give schema violations the same error shape as every other failure."""
+
+    async def call_tool(
+        self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None,
+    ) -> CallToolResult | InputRequiredResult:
+        try:
+            return await super().call_tool(name, arguments, context)
+        except ToolError as exc:
+            cause = exc.__cause__
+            if isinstance(exc, UnexpectedToolError) or not isinstance(cause, ValidationError):
+                raise
+            raise invalid_arguments(name, cause) from cause
+
+
+mcp = LinkedInServer("LinkedIn MCP Assistant", instructions=INSTRUCTIONS, version=_version())
 
 
 def _local_read(title: str) -> ToolAnnotations:
@@ -79,10 +101,12 @@ def _local_write(title: str, *, destructive: bool = False, idempotent: bool = Fa
 
 DraftId = Annotated[str, Field(min_length=1, description="Draft ID from list_linkedin_drafts.")]
 ApprovalId = Annotated[str, Field(min_length=1, description="ID from request_publish_approval.")]
-Content = Annotated[str, Field(
-    min_length=1,
-    description="Full post text, at most 3000 characters after trimming. Replaces any earlier text.",
-)]
+Content = Annotated[
+    str,
+    # Surrounding whitespace is removed before the length limits apply.
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=3000),
+    Field(description="Full post text, at most 3000 characters after trimming. Replaces any earlier text."),
+]
 
 
 @mcp.tool(annotations=_local_read("Check server and setup"))
@@ -95,7 +119,7 @@ def health_check() -> schemas.Health:
     storage = storage_status()
     return {
         "service": "linkedin-mcp",
-        "status": "healthy",
+        "status": "healthy" if storage["state"] in {"ready", "not_created"} else "degraded",
         "version": _version(),
         "publishing": "not_available",
         "database_state": str(storage["state"]),
@@ -142,15 +166,15 @@ def verify_linkedin_connection() -> schemas.Verification:
     try:
         profile = fetch_linkedin_profile()
     except LinkedInAPIError as exc:
-        logger.warning("LinkedIn connection verification failed: %s", exc.code)
+        operation = new_operation_id()
+        logger.warning("operation=%s tool=verify_linkedin_connection code=%s", operation, exc.code)
         result: schemas.Verification = {
             "connected": False,
             "verified": False,
             "provider": "linkedin",
-            "message": f"LinkedIn API verification failed ({exc.code})",
+            "message": f"LinkedIn API verification failed ({exc.code}) [operation {operation}]",
+            "next_step": NEXT_STEPS[exc.code],
         }
-        if exc.code == "NOT_CONNECTED":
-            result["next_step"] = SIGN_IN_STEP
         return result
     return {
         "connected": True,

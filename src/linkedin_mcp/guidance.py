@@ -5,14 +5,29 @@ migration or approval decisions.
 """
 
 import os
+import re
+from pathlib import Path
 
 from linkedin_mcp.config import source_checkout
+
+# Characters with no special meaning inside double quotes in PowerShell or sh.
+_QUOTABLE = re.compile(r"[\w .,:@+=~()'\\/-]+")
+
+
+def _quoted(value: str, placeholder: str) -> str:
+    """Quote a configured value, or ask the user to type it if quoting is unsafe."""
+    if _QUOTABLE.fullmatch(value) and not value.endswith("\\"):
+        return f'"{value}"'
+    return f'"<{placeholder}>"'
 
 
 def cli_command(program: str, arguments: str) -> str:
     """Build a `uv run` command that works from any folder."""
     checkout = source_checkout()
-    location = f' --directory "{checkout}"' if checkout is not None else ""
+    location = (
+        f" --directory {_quoted(str(checkout), 'repository folder')}"
+        if checkout is not None else ""
+    )
     return f"uv run --frozen{location} {program} {arguments}"
 
 
@@ -34,13 +49,21 @@ def approval_step(approval_id: str) -> str:
 
 def migration_step(database: str, owner: str) -> str:
     """Describe the owner-run, backed-up migration of an older database."""
+    backup, attempt = f"{database}.backup", 1
+    # Migration never overwrites a backup, so a retry needs an unused name.
+    while Path(backup).exists():
+        attempt += 1
+        backup = f"{database}.backup{attempt}"
     command = cli_command(
         "linkedin-mcp-migrate",
-        f'--database "{database}" --backup "{database}.backup" --legacy-account-id "{owner}"',
+        f"--database {_quoted(database, 'database path')} "
+        f"--backup {_quoted(backup, 'new backup path')} "
+        f"--legacy-account-id {_quoted(owner, 'account ID')}",
     )
     return (
         "Ask the user to stop every client using this server, read docs/GATE_B.md "
-        f"and run: `{command}`. Do not run it without their approval."
+        f"and run: `{command}`. Replace any <placeholder> with the real value "
+        "(health_check shows the database path). Do not run it without their approval."
     )
 
 
