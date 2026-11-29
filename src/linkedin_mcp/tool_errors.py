@@ -39,6 +39,7 @@ NEXT_STEPS = {
     "CREDENTIAL_UNAVAILABLE": "Ask the user to check the OS credential store and sign in again.",
     "STORAGE_ERROR": "Call health_check for the database location and state.",
     "INTERNAL_ERROR": "Tell the user and check the server log.",
+    "DRAFT_INTEGRITY_ERROR": "Do not use this text. Tell the user the stored draft looks damaged.",
     "INVALID_ARGUMENT": "Correct the arguments to match the tool's input schema.",
     "DATABASE_CHOICE_REQUIRED": "Ask the user to choose the database as described, then restart.",
     "SCHEMA_UNSUPPORTED": "Ask the user to check the database shown by health_check. Do not edit it.",

@@ -78,6 +78,15 @@ def get_capability_manifest() -> dict[str, Any]:
                     "not implemented"
                 ),
             },
+            "assisted_posting": {
+                "required_scope": None,
+                "available": drafts_usable,
+                "reason": (
+                    "Prepare a draft; the user publishes it on LinkedIn"
+                    if drafts_usable
+                    else storage_next_step(storage)
+                ),
+            },
             "draft_local": {
                 "required_scope": None,
                 "available": drafts_usable,

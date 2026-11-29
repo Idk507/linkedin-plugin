@@ -20,6 +20,7 @@ from linkedin_mcp.drafts import create_draft, delete_draft, get_draft, list_draf
 from linkedin_mcp.guidance import SIGN_IN_STEP, approval_step, storage_next_step
 from linkedin_mcp.linkedin_client import LinkedInAPIError
 from linkedin_mcp.linkedin_client import get_my_profile as fetch_linkedin_profile
+from linkedin_mcp.posting import prepare_post
 from linkedin_mcp.storage import WorkflowError, storage_status
 from linkedin_mcp.tool_errors import (
     NEXT_STEPS,
@@ -39,8 +40,8 @@ logger = logging.getLogger(__name__)
 # Clients may truncate this text, so what matters most comes first.
 INSTRUCTIONS = """Local LinkedIn assistant: basic profile read and post drafts. It CANNOT publish, \
 comment, react, message, search or read the feed; never tell the user something was posted. To \
-post, give the user the draft text to publish on LinkedIn themselves. Call health_check if \
-anything fails.
+post, call prepare_linkedin_post and give the user that exact text to publish themselves; never \
+post it with browser or other tools. Call health_check if anything fails.
 
 Drafts: create_linkedin_draft, list_linkedin_drafts, get_linkedin_draft, \
 update_linkedin_draft (pass the current revision), delete_linkedin_draft (only when asked).
@@ -229,6 +230,16 @@ def delete_linkedin_draft(draft_id: DraftId) -> schemas.DeletedDraft:
     return cast(schemas.DeletedDraft, delete_draft(draft_id))
 
 
+@mcp.tool(annotations=_local_read("Prepare post for manual publishing"))
+@reports_errors
+def prepare_linkedin_post(draft_id: DraftId) -> schemas.PreparedPost:
+    """Get a draft's exact final text, length checks and steps for the user to post it.
+
+    Use when the user wants to post. Publishes nothing and contacts nothing.
+    """
+    return cast(schemas.PreparedPost, prepare_post(draft_id))
+
+
 def _approval_result(approval: dict[str, Any]) -> schemas.Approval:
     """Add the next action for the current approval state."""
     status = approval["status"]
@@ -290,8 +301,9 @@ def draft_linkedin_post(
     return (
         f"Draft a LinkedIn post about: {topic}\n\n"
         "Do not invent facts about me. Save the draft with create_linkedin_draft, show me the "
-        "text and apply my changes with update_linkedin_draft. When I am happy, give me the "
-        "final text to paste into LinkedIn; this server cannot publish it."
+        "text and apply my changes with update_linkedin_draft. When I am happy, call "
+        "prepare_linkedin_post and give me that exact text and its steps so I can post it "
+        "myself; this server cannot publish it."
     )
 
 
