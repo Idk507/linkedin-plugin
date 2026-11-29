@@ -11,6 +11,10 @@ from linkedin_mcp.credential_store import load_token
 class LinkedInAPIError(RuntimeError):
     """Raised when a LinkedIn API request cannot be completed."""
 
+    def __init__(self, message: str, code: str = "LINKEDIN_REQUEST_FAILED") -> None:
+        super().__init__(message)
+        self.code = code
+
 
 def get_my_profile() -> dict[str, Any]:
     """Retrieve the authenticated member's OpenID profile.
@@ -22,7 +26,8 @@ def get_my_profile() -> dict[str, Any]:
 
     if not credential:
         raise LinkedInAPIError(
-            "LinkedIn is not connected or the token has expired"
+            "LinkedIn is not connected or the token has expired",
+            code="NOT_CONNECTED",
         )
 
     try:
@@ -43,8 +48,10 @@ def get_my_profile() -> dict[str, Any]:
     except httpx.HTTPStatusError as exc:
         status = exc.response.status_code
 
+        codes = {401: "NOT_CONNECTED", 403: "UPSTREAM_FORBIDDEN", 429: "RATE_LIMITED"}
         raise LinkedInAPIError(
-            f"LinkedIn profile request failed (HTTP {status})"
+            f"LinkedIn profile request failed (HTTP {status})",
+            code=codes.get(status, "LINKEDIN_REQUEST_FAILED"),
         ) from None
 
     except (httpx.RequestError, ValueError) as exc:

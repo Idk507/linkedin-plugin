@@ -5,6 +5,8 @@ import re
 from typing import Any
 
 from linkedin_mcp.credential_store import load_token
+from linkedin_mcp.guidance import SIGN_IN_STEP, storage_next_step
+from linkedin_mcp.storage import storage_status
 
 
 def parse_scopes(raw_scopes: str) -> set[str]:
@@ -38,15 +40,20 @@ def get_capability_manifest() -> dict[str, Any]:
         """Describe whether a required OAuth scope is present."""
         available = authenticated and scope in granted_scopes
 
+        if available:
+            reason = "Required OAuth scope is present"
+        elif not authenticated:
+            reason = f"Not connected or authorization expired. {SIGN_IN_STEP}"
+        else:
+            reason = f"The {scope} OAuth scope was not granted"
         return {
             "required_scope": scope,
             "available": available,
-            "reason": (
-                "Required OAuth scope is present"
-                if available
-                else "OAuth scope is missing or token has expired"
-            ),
+            "reason": reason,
         }
+
+    storage = storage_status()
+    drafts_usable = storage["state"] in {"ready", "not_created"}
 
     return {
         "provider": "linkedin",
@@ -73,8 +80,12 @@ def get_capability_manifest() -> dict[str, Any]:
             },
             "draft_local": {
                 "required_scope": None,
-                "available": False,
-                "reason": "Draft storage is not implemented",
+                "available": drafts_usable,
+                "reason": (
+                    "Local drafts are available"
+                    if drafts_usable
+                    else storage_next_step(storage)
+                ),
             },
         },
     }

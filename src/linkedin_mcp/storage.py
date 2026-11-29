@@ -17,6 +17,7 @@ from linkedin_mcp.errors import WorkflowError
 
 SCHEMA_VERSION = 1
 DEFAULT_ACCOUNT_ID = "local-single-user"
+REQUIRED_TABLES = {"drafts", "draft_revisions", "publish_approvals"}
 
 
 def account_id() -> str:
@@ -58,6 +59,31 @@ def database_path() -> Path:
             f"or to {default} to start with the new location, then restart.",
         )
     return default
+
+
+def storage_status() -> dict[str, str | None]:
+    """Describe local storage for setup guidance without creating or changing it."""
+    try:
+        path = database_path()
+    except WorkflowError as exc:
+        state = "choice_required" if exc.code == "DATABASE_CHOICE_REQUIRED" else "config_invalid"
+        return {"state": state, "path": None, "detail": str(exc)}
+    if not path.exists():
+        return {"state": "not_created", "path": str(path), "detail": None}
+    if not path.is_file():
+        return {"state": "unreadable", "path": str(path), "detail": "The database path is not a file"}
+    try:
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+            tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if "schema_migrations" in tables:
+                versions = [row[0] for row in conn.execute("SELECT version FROM schema_migrations")]
+                complete = versions == [SCHEMA_VERSION] and REQUIRED_TABLES <= tables
+                state = "ready" if complete else "unsupported_schema"
+            else:
+                state = "migration_required" if tables else "not_created"
+    except sqlite3.Error:
+        return {"state": "unreadable", "path": str(path), "detail": "The database cannot be read"}
+    return {"state": state, "path": str(path), "detail": None}
 
 
 @contextmanager

@@ -1,5 +1,16 @@
 {
   "hooks": {
-    "SessionStart": [{"hooks": [{"type": "command", "command": "python ${PLUGIN_ROOT}/hooks/session_start.py", "command_windows": "python %PLUGIN_ROOT%\\hooks\\session_start.py", "statusMessage": "LinkedIn MCP safety context"}]}]
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"${CLAUDE_PLUGIN_ROOT}/hooks/session_start.py\"",
+            "statusMessage": "LinkedIn MCP safety context",
+            "commandWindows": "python \"%CLAUDE_PLUGIN_ROOT%\\hooks\\session_start.py\""
+          }
+        ]
+      }
+    ]
   }
 }

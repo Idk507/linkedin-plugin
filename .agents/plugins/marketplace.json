@@ -1,0 +1,12 @@
+{
+  "name": "linkedin-mcp",
+  "interface": { "displayName": "LinkedIn MCP" },
+  "plugins": [
+    {
+      "name": "linkedin-mcp-engineering",
+      "source": { "source": "local", "path": "./plugin" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Productivity"
+    }
+  ]
+}

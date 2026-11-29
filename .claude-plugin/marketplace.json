@@ -1,0 +1,12 @@
+{
+  "name": "linkedin-mcp",
+  "description": "Skills for the local LinkedIn MCP server",
+  "owner": { "name": "Idk507" },
+  "plugins": [
+    {
+      "name": "linkedin-mcp-engineering",
+      "source": "./plugin",
+      "description": "Teaches an assistant to use and maintain the local LinkedIn MCP server."
+    }
+  ]
+}

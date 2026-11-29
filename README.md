@@ -142,6 +142,10 @@ Ask your assistant, for example:
 
 To publish, copy the draft text and post it yourself on LinkedIn.
 
+The server also offers two prompts, `connect_linkedin` and `draft_linkedin_post` (in Claude Code they appear as slash commands). A failed tool call reads `CODE: message. Next step: ...`.
+
+Skills that guide assistants are in `.claude/skills`, `.agents/skills` and the optional [plugin](plugin/README.md).
+
 ### Offline approval preview
 
 The approval tools exercise a local review flow and send nothing to LinkedIn. After the assistant requests approval, review the request in your own terminal within 15 minutes:
