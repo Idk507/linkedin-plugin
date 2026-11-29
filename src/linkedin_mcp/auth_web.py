@@ -7,13 +7,12 @@ import time
 from urllib.parse import urlencode
 
 import httpx
-from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import RedirectResponse, PlainTextResponse
 
+from linkedin_mcp.config import load_settings
 from linkedin_mcp.credential_store import save_token
-
-load_dotenv()
+from linkedin_mcp.errors import WorkflowError
 
 app = FastAPI(
     title="LinkedIn MCP Local OAuth",
@@ -32,6 +31,11 @@ pending_expiry: float = 0.0
 
 def get_config() -> tuple[str, str, str, str]:
     """Return required OAuth settings or fail closed."""
+    try:
+        load_settings(include_oauth=True)
+    except WorkflowError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from None
+
     client_id = os.getenv("LINKEDIN_CLIENT_ID", "").strip()
     client_secret = os.getenv("LINKEDIN_CLIENT_SECRET", "").strip()
     redirect_uri = os.getenv("LINKEDIN_REDIRECT_URI", "").strip()

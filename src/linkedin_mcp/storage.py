@@ -12,16 +12,11 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Iterator
 
+from linkedin_mcp.config import DATABASE_NAME, absolute_path, data_home, source_checkout
+from linkedin_mcp.errors import WorkflowError
+
 SCHEMA_VERSION = 1
 DEFAULT_ACCOUNT_ID = "local-single-user"
-
-
-class WorkflowError(ValueError):
-    """A safe workflow failure carrying a stable machine-readable code."""
-
-    def __init__(self, code: str, message: str) -> None:
-        super().__init__(message)
-        self.code = code
 
 
 def account_id() -> str:
@@ -32,9 +27,37 @@ def account_id() -> str:
     return value
 
 
+def _earlier_databases(default: Path) -> list[Path]:
+    """Find databases at the former launch-folder-relative location."""
+    roots = [Path.cwd()]
+    checkout = source_checkout()
+    if checkout is not None:
+        roots.append(checkout)
+    found = {(root / "data" / DATABASE_NAME).resolve() for root in roots}
+    found.discard(default.resolve())
+    return sorted(path for path in found if path.is_file())
+
+
 def database_path() -> Path:
-    """Resolve storage without reading or printing private environment files."""
-    return Path(os.getenv("LINKEDIN_DRAFT_DB", "data/linkedin_drafts.db"))
+    """Resolve the one database every local process must share.
+
+    An existing database at the former location is never moved, copied or
+    silently ignored: the owner must name the database to use.
+    """
+    override = os.getenv("LINKEDIN_DRAFT_DB", "").strip()
+    if override:
+        return absolute_path("LINKEDIN_DRAFT_DB", override)
+    default = data_home() / DATABASE_NAME
+    earlier = _earlier_databases(default)
+    if earlier:
+        listed = ", ".join(str(path) for path in earlier)
+        raise WorkflowError(
+            "DATABASE_CHOICE_REQUIRED",
+            f"Existing database found: {listed}. Nothing was changed. "
+            f"Set LINKEDIN_DRAFT_DB in {data_home() / '.env'} to that file to keep using it, "
+            f"or to {default} to start with the new location, then restart.",
+        )
+    return default
 
 
 @contextmanager

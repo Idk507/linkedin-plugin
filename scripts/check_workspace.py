@@ -1,7 +1,6 @@
 """Read-only local workspace prerequisite checker for Codex handoff."""
 
 from pathlib import Path
-import sys
 
 
 def main() -> int:

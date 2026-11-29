@@ -10,3 +10,6 @@ data/
 *.db
 *.sqlite3
 *.pyc
+*.egg-info/
+dist/
+build/

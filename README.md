@@ -1,34 +1,173 @@
-# LinkedIn MCP — Senior Codex Development Workspace
+# LinkedIn Personal MCP
 
-This is an **overlay**, not a replacement application. Apply it to the EXISTING Windows project `C:\Users\dhanu\Downloads\linkedin_mcp` after creating a backup/git commit. The ZIP also contains a separate optional local plugin under `plugin/`.
+A local MCP server (stdio) for Claude Code, Codex and other MCP clients. It reads your basic LinkedIn profile, manages post drafts on your machine and previews an offline approval.
 
-## What is actually verified
+**It cannot publish to LinkedIn.** It also cannot comment, react, send messages, search or read your feed. See [the compatibility plan](plans/CLIENT_COMPATIBILITY_PLAN.md) for what official APIs allow.
 
-OAuth token scopes `email,openid,profile,w_member_social`; `GET /v2/userinfo` succeeds for the personal member; the 8 prior unit tests passed; draft creation and human approval plus an offline dry-run were user-verified; `/v2/me` returns `403`. No live LinkedIn post has been created. Do not claim that 19 tests or any further phase ran in the user's repository.
+## Requirements
 
-## Canonical implementation locations
+- [uv](https://docs.astral.sh/uv/) on your `PATH`
+- Python 3.12 (uv can install it)
+- For profile access: a LinkedIn developer app with "Sign In with LinkedIn using OpenID Connect"
 
-`AGENTS.md` is loaded as Codex repository instructions. `.codex/config.toml` is trusted-project configuration. `.codex/agents/*.toml` contains read-only specialists. `.agents/skills/*/SKILL.md` contains opt-in/instructed workflow skills. `.codex/hooks.json` supplies project lifecycle hooks; these are *advisory*, not an authentication boundary. `docs/` and `plans/` are engineering records. `scripts/` are deterministic checks. `plugin/` is an optional manually installable Codex desktop plugin, not a requirement for project Codex automation.
+From the repository folder:
 
-## First run
+```powershell
+uv sync --frozen
+```
 
-1. Read `INSTALL_WINDOWS.md`. Do NOT unzip over the existing source blindly.
-2. Run `uv run pytest -v` in the existing source repository before modifications.
-3. Start Codex from the existing repository and use the first prompt in `docs/CODEX_TASKS.md`. Only execute Gate A (read-only audit).
-4. After completing Gate A, validate `scripts/check_workspace.py` and run offline hook tests. Then execute one implementation gate at a time.
+## Connect a client
 
-## Architecture and delivery
+Replace `C:\path\to\linkedin_mcp` with your repository folder.
 
-The authoritative complete implementation scope is in `BUILD_WITH_CODEX.md`. It is intentionally detailed and defines signed-off gates, schemas, tests, failure handling, security and release criteria. Project instructions here remain short to save agent context.
+### Claude Code
 
-## Critical limitation
+Inside this repository, [.mcp.json](.mcp.json) registers the server. Start `claude` there and approve the `linkedin` server when asked.
 
-Do not transform OIDC `sub` into a Person URN without an authorized and verified method; `w_member_social` alone does not prove the `/v2/me` endpoint is authorized. Live publish is disabled until that is resolved, one-time durable approval consumption exists, and controlled acceptance tests pass. Do not bypass LinkedIn API restrictions with a browser bot.
+To use it from any folder:
 
-## Reference docs
+```powershell
+claude mcp add --scope user linkedin -- uv run --frozen --no-dev --directory C:\path\to\linkedin_mcp linkedin-mcp
+```
 
-- https://developers.openai.com/codex/config-reference
-- https://developers.openai.com/codex/subagents
-- https://developers.openai.com/codex/hooks
-- https://developers.openai.com/plugins/build/plugins
-- https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/posts-api
+Check with:
+
+```powershell
+claude mcp list
+```
+
+### Codex
+
+Inside this repository, [.codex/config.toml](.codex/config.toml) registers the server. Codex reads it only after you trust the project.
+
+To use it from any folder (`codex.cmd` keeps PowerShell from dropping the `--`):
+
+```powershell
+codex.cmd mcp add linkedin -- uv run --frozen --no-dev --directory C:\path\to\linkedin_mcp linkedin-mcp
+```
+
+Check with:
+
+```powershell
+codex mcp list
+```
+
+Upgrade an old Codex CLI first. Version 0.92.0 lacks features that this repository's `.codex/` settings use.
+
+### Claude Desktop and Cursor
+
+These have not been tested with this server. Add this to `%APPDATA%\Claude\claude_desktop_config.json` (Claude Desktop) or `%USERPROFILE%\.cursor\mcp.json` (Cursor):
+
+```json
+{
+  "mcpServers": {
+    "linkedin": {
+      "command": "uv",
+      "args": ["run", "--frozen", "--no-dev", "--directory", "C:\\path\\to\\linkedin_mcp", "linkedin-mcp"]
+    }
+  }
+}
+```
+
+If the app cannot find `uv`, use the full path shown by `(Get-Command uv).Source`.
+
+### VS Code
+
+Not tested. Add to `.vscode/mcp.json`:
+
+```json
+{
+  "servers": {
+    "linkedin": {
+      "type": "stdio",
+      "command": "uv",
+      "args": ["run", "--frozen", "--no-dev", "--directory", "C:\\path\\to\\linkedin_mcp", "linkedin-mcp"]
+    }
+  }
+}
+```
+
+## Settings
+
+All local processes (server, sign-in, approval) read the same settings. Priority, highest first:
+
+1. Process environment variables
+2. The file named by `LINKEDIN_MCP_ENV_FILE`
+3. `.env` in the data folder (`%USERPROFILE%\.linkedin-mcp\.env`)
+4. `.env` in the repository folder
+
+The server reads only `LINKEDIN_DRAFT_DB` and `LINKEDIN_LOCAL_ACCOUNT_ID` from these files. The sign-in app also reads the OAuth client settings. [.env.example](.env.example) lists them. Restart the process after a change.
+
+`LINKEDIN_MCP_HOME` and `LINKEDIN_MCP_ENV_FILE` are read from the process environment only. All paths must be absolute.
+
+## Where drafts are stored
+
+By default: `%USERPROFILE%\.linkedin-mcp\linkedin_drafts.db`, whichever folder the client starts from.
+
+### Upgrading from an earlier version
+
+Earlier versions stored the database in `data\linkedin_drafts.db` under the launch folder. If the server finds one in the repository or the launch folder, draft tools return `DATABASE_CHOICE_REQUIRED` and change nothing. Choose one, in `%USERPROFILE%\.linkedin-mcp\.env`:
+
+- keep the old database: `LINKEDIN_DRAFT_DB=C:\path\to\linkedin_mcp\data\linkedin_drafts.db`
+- start fresh: `LINKEDIN_DRAFT_DB=C:\Users\<you>\.linkedin-mcp\linkedin_drafts.db`
+
+A database found elsewhere (another clone or folder) is not detected. Point `LINKEDIN_DRAFT_DB` at it to use it.
+
+An old-format database then returns `MIGRATION_REQUIRED`. Stop every client using the server, then migrate with a new backup file. `local-single-user` is the default account name; use your `LINKEDIN_LOCAL_ACCOUNT_ID` if you set one. Read [docs/GATE_B.md](docs/GATE_B.md) first.
+
+```powershell
+uv run --frozen linkedin-mcp-migrate --database C:\path\to\linkedin_drafts.db --backup C:\path\to\linkedin_drafts.backup.db --legacy-account-id local-single-user
+```
+
+## Sign in to LinkedIn
+
+1. Put `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` and `LINKEDIN_REDIRECT_URI` in one of the settings files. The redirect URI must match your LinkedIn app, for example `http://localhost:8000/auth/linkedin/callback`.
+2. Start the sign-in app. Keep `--no-access-log`, otherwise the one-time authorization code is written to the log.
+
+   ```powershell
+   uv run --frozen --no-dev uvicorn linkedin_mcp.auth_web:app --host 127.0.0.1 --port 8000 --no-access-log
+   ```
+
+3. Open `http://localhost:8000/connect`, approve, then stop the app with Ctrl+C.
+
+The token is stored in your operating system's credential store and expires. Sign in again when tools report that you are not connected.
+
+## Use it
+
+Ask your assistant, for example:
+
+- "Check whether LinkedIn is connected."
+- "Draft a LinkedIn post about my project and save it."
+- "Show my drafts and shorten the latest one."
+
+To publish, copy the draft text and post it yourself on LinkedIn.
+
+### Offline approval preview
+
+The approval tools exercise a local review flow and send nothing to LinkedIn. After the assistant requests approval, review the request in your own terminal within 15 minutes:
+
+```powershell
+uv run --frozen linkedin-mcp-approve <APPROVAL_ID>
+```
+
+Typing `APPROVE` approves it; anything else rejects it. If the ID starts with `-`, put `--` before it. This is **not** authentication: a program with terminal access could run the same command.
+
+## Development
+
+```powershell
+uv run pytest -v
+```
+
+```powershell
+uv run ruff check .
+```
+
+```powershell
+uv run mypy src
+```
+
+Tests are offline. Project rules are in [AGENTS.md](AGENTS.md), current state in [docs/STATUS.md](docs/STATUS.md), gates in [plans/EXECUTION_PLAN.md](plans/EXECUTION_PLAN.md) and the long-form specification in [BUILD_WITH_CODEX.md](BUILD_WITH_CODEX.md).
+
+## Publishing limits
+
+An OpenID Connect `sub` is not treated as a LinkedIn Person URN until an authorized, documented method proves it. The `w_member_social` scope alone does not authorize `/v2/me`. Live publishing stays disabled until that is resolved, approvals are authenticated and single-use, and controlled acceptance tests pass. Browser automation is not an accepted workaround.
