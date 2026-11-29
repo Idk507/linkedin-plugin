@@ -59,7 +59,7 @@ def test_handshake_lists_all_tools(server_environment, tmp_path):
     listed = call(server_environment, tmp_path / "elsewhere")
 
     names = {tool.name for tool in listed.tools}
-    assert len(names) == 14
+    assert len(names) == 15
     assert {"health_check", "create_linkedin_draft", "preview_approved_publish"} <= names
 
 

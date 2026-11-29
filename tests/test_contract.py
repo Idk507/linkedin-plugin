@@ -38,6 +38,7 @@ EXPECTED = {
     "request_publish_approval": (False, False, False),
     "get_publish_approval_status": (False, False, False),
     "preview_approved_publish": (False, False, False),
+    "prepare_linkedin_post": (True, None, False),
 }
 
 

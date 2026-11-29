@@ -140,7 +140,9 @@ Ask your assistant, for example:
 - "Draft a LinkedIn post about my project and save it."
 - "Show my drafts and shorten the latest one."
 
-To publish, copy the draft text and post it yourself on LinkedIn.
+### Posting
+
+Ask "Prepare that draft for posting". `prepare_linkedin_post` returns the exact saved text, length checks, warnings (such as hidden characters) and the steps to follow. You paste it into LinkedIn and publish it yourself. The server sends nothing, cannot tell whether you posted and keeps no record of it.
 
 The server also offers two prompts, `connect_linkedin` and `draft_linkedin_post` (in Claude Code they appear as slash commands). A failed tool call reads `CODE: message. Next step: ...`.
 

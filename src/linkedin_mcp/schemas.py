@@ -116,3 +116,18 @@ class PublishPreview(TypedDict):
     account_id: str
     preview: Preview
     message: str
+
+
+class PreparedPost(TypedDict):
+    published: bool
+    draft_id: str
+    draft_revision: int
+    content_sha256: str
+    text: str
+    character_count: int
+    utf16_length: int
+    character_limit: int
+    within_limit: bool
+    warnings: list[str]
+    publish_steps: list[str]
+    message: str

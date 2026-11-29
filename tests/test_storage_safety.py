@@ -137,7 +137,7 @@ def test_mcp_does_not_expose_account_or_decision_controls():
     from linkedin_mcp.server import mcp
 
     tools = asyncio.run(mcp.list_tools())
-    assert len(tools) == 14
+    assert len(tools) == 15
     assert not {"decide_approval", "execute_approved_publish"} & {t.name for t in tools}
     for tool in tools:
         assert "account_id" not in tool.input_schema.get("properties", {})

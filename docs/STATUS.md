@@ -1,8 +1,14 @@
 # Evidence-based current status
 
-Updated: 2026-11-29. Client compatibility Phase 2 (`plans/CLIENT_COMPATIBILITY_PLAN.md`).
+Updated: 2026-11-29. Client compatibility Phase 3 (`plans/CLIENT_COMPATIBILITY_PLAN.md`).
 
-**Current gate:** Client compatibility Phase 2 implemented, stopped for review. Acceptance is incomplete until live sessions are run. No Phase 3 or publishing gate work started.
+**Current gate:** Client compatibility Phase 3 implemented, stopped for review. Live-session acceptance for Phases 2 and 3 has not been run. No Phase 4 or publishing gate work started.
+
+**Phase 3 observed:** read-only `prepare_linkedin_post` returns exact draft text, integrity and length checks, warnings and manual steps (15 tools). `uv run pytest`: **154 passed**; `ruff check .` and `mypy src` (18 files) passed. A stdio session with a temporary database created a draft and prepared it. Tests show preparing makes no HTTP request or credential read, and the only HTTP write call in `src` is the OAuth token exchange.
+
+**Phase 3 not verified:** live Claude Code or Codex conversations; LinkedIn's own character counting; how pasted text appears on LinkedIn. Recording a published post URL was not built.
+
+## Phase 2 record
 
 **Phase 2 observed:** server instructions and version; annotations, parameter descriptions and output schemas on all 14 tools; one error shape with next step; two prompts; usage skill and Claude Code skill copies; plugin manifests, marketplaces and hooks fixed; wider Codex guard. `uv run pytest`: **117 passed**; `ruff check .` and `mypy src` (17 files) passed. All three hook commands ran from a subfolder under cmd and Git Bash. Claude Code 2.1.332 with throwaway settings validated and installed the plugin (2 skills, 1 hook) and reported the server Connected.
 
