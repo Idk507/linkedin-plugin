@@ -66,7 +66,7 @@ def connect(open_browser: bool) -> int:
     return 1
 
 
-def disconnect() -> int:
+def disconnect(settings_loaded: bool = True) -> int:
     """Remove the stored credential first, then expire open reviews."""
     try:
         delete_token()
@@ -74,6 +74,13 @@ def disconnect() -> int:
         print(f"Disconnect failed: {exc}", file=sys.stderr)
         return 1
     print("The stored LinkedIn credential was removed.")
+    if not settings_loaded:
+        # Without settings the intended database is unknown.
+        print(
+            "Open reviews were not expired; fix the settings. The next sign-in will expire them.",
+            file=sys.stderr,
+        )
+        return 1
     try:
         expired = expire_open_approvals()
     except (WorkflowError, sqlite3.Error, OSError):
@@ -93,13 +100,18 @@ def main() -> int:
     parser.add_argument("command", nargs="?", choices=("connect", "disconnect"), default="connect")
     parser.add_argument("--no-browser", action="store_true", help="Print the address only")
     arguments = parser.parse_args()
+    disconnecting = arguments.command == "disconnect"
+    settings_loaded = True
     try:
-        load_settings(include_oauth=True)
+        load_settings(include_oauth=not disconnecting)
     except WorkflowError as exc:
         print(f"{exc.code}: {exc}", file=sys.stderr)
-        return 1
-    if arguments.command == "disconnect":
-        return disconnect()
+        if not disconnecting:
+            return 1
+        settings_loaded = False
+    if disconnecting:
+        # Removing the credential never depends on readable settings.
+        return disconnect(settings_loaded)
     return connect(open_browser=not arguments.no_browser)
 
 

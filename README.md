@@ -96,7 +96,7 @@ All local processes (server, sign-in, approval) read the same settings. Priority
 3. `.env` in the data folder (`%USERPROFILE%\.linkedin-mcp\.env`)
 4. `.env` in the repository folder
 
-The server reads only `LINKEDIN_DRAFT_DB` and `LINKEDIN_LOCAL_ACCOUNT_ID` from these files. The sign-in app also reads the OAuth client settings. [.env.example](.env.example) lists them. Restart the process after a change.
+The server reads these files but keeps and uses only `LINKEDIN_DRAFT_DB` and `LINKEDIN_LOCAL_ACCOUNT_ID`. The sign-in app also reads the OAuth client settings. [.env.example](.env.example) lists them. Restart the process after a change.
 
 `LINKEDIN_MCP_HOME` and `LINKEDIN_MCP_ENV_FILE` are read from the process environment only. All paths must be absolute.
 
@@ -105,6 +105,8 @@ The server reads only `LINKEDIN_DRAFT_DB` and `LINKEDIN_LOCAL_ACCOUNT_ID` from t
 By default: `%USERPROFILE%\.linkedin-mcp\linkedin_drafts.db`, whichever folder the client starts from.
 
 ### Upgrading from an earlier version
+
+Before upgrading, stop every client and terminal still running the old server, and do not copy an old database into place while the new one is running. Otherwise drafts can end up split between two files.
 
 Earlier versions stored the database in `data\linkedin_drafts.db` under the launch folder. If the server finds one in the repository or the launch folder, draft tools return `DATABASE_CHOICE_REQUIRED` and change nothing. Choose one, in `%USERPROFILE%\.linkedin-mcp\.env`:
 

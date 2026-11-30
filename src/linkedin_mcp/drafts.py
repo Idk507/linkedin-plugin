@@ -8,7 +8,7 @@ from typing import Any
 
 # Preserve existing public imports.
 from linkedin_mcp.storage import (
-    WorkflowError, account_id, connect_db, initialize_storage,
+    WorkflowError, account_id, connect_db, database_path, initialize_storage,
 )
 
 
@@ -72,8 +72,10 @@ def create_draft(content: str) -> dict[str, Any]:
 
 
 def get_draft(draft_id: str) -> dict[str, Any]:
-    """Retrieve a draft within the configured namespace."""
+    """Retrieve a draft within the configured namespace, creating nothing."""
     owner = account_id()
+    if not database_path().exists():
+        raise WorkflowError('DRAFT_NOT_FOUND', 'Draft not found')
     init_db()
     with connect_db() as conn:
         return _get_draft(conn, draft_id, owner)
@@ -84,6 +86,8 @@ def list_drafts(limit: int = 20) -> list[dict[str, Any]]:
     if not 1 <= limit <= 100:
         raise WorkflowError('INVALID_LIMIT', 'Limit must be between 1 and 100')
     owner = account_id()
+    if not database_path().exists():
+        return []
     init_db()
     with connect_db() as conn:
         rows = conn.execute('''SELECT * FROM drafts WHERE account_id = ?

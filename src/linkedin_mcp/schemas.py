@@ -128,6 +128,7 @@ class PreparedPost(TypedDict):
     utf16_length: int
     character_limit: int
     within_limit: bool
+    within_utf16_limit: bool
     warnings: list[str]
     publish_steps: list[str]
     message: str
