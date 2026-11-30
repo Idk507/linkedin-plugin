@@ -2,8 +2,10 @@
 
 import os
 import sqlite3
+import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier
+from threading import Barrier, Event, Thread
 
 import pytest
 from test_auth import FakeLinkedIn, browser, finish, linkedin, saved_record, start, store  # noqa: F401
@@ -21,7 +23,8 @@ from linkedin_mcp import (
     textsafety,
     tool_errors,
 )
-from linkedin_mcp.errors import WorkflowError
+from linkedin_mcp import credential_lock as locks
+from linkedin_mcp.errors import CredentialStoreError, WorkflowError
 
 
 def test_reading_creates_no_database():
@@ -212,4 +215,77 @@ def test_rollback_keeps_a_newer_credential(linkedin, store, monkeypatch):  # noq
 
     assert finish(client, start(client)).status_code == 409
     assert saved_record(store)["subject"] == "member-b"
+
+
+HOLDER = """
+import sys
+from pathlib import Path
+from linkedin_mcp import credential_lock as locks
+locks.lock_path = lambda: Path(sys.argv[1])
+with locks.credential_lock():
+    print("held", flush=True)
+    sys.stdin.readline()
+"""
+
+
+def test_another_process_holding_the_lock_blocks_credential_changes(store, monkeypatch):  # noqa: F811
+    """A second real process must wait, so check-and-delete cannot be interleaved."""
+    credential_store.save_token({"access_token": "kept", "expires_in": 60}, "member-a")
+    monkeypatch.setattr(locks, "TIMEOUT_SECONDS", 0.3)
+    holder = subprocess.Popen(
+        [sys.executable, "-c", HOLDER, str(locks.lock_path())],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+    )
+    try:
+        assert holder.stdout.readline().strip() == "held"
+        for change in (
+            lambda: credential_store.delete_token_if_current("kept"),
+            credential_store.delete_token,
+            lambda: credential_store.save_token({"access_token": "n", "expires_in": 60}, "b"),
+        ):
+            with pytest.raises(CredentialStoreError, match="still running"):
+                change()
+        assert auth_cli.disconnect() == 1
+        assert saved_record(store)["access_token"] == "kept"
+    finally:
+        holder.communicate("done\n", timeout=30)
+
+    credential_store.delete_token_if_current("kept")
+    assert not store
+
+
+def test_other_threads_wait_and_nesting_is_allowed():
+    order: list[str] = []
+    entered = Event()
+
+    def other() -> None:
+        entered.set()
+        with locks.credential_lock():
+            order.append("other")
+
+    with locks.credential_lock(), locks.credential_lock():
+        thread = Thread(target=other)
+        thread.start()
+        entered.wait(5)
+        thread.join(0.2)
+        order.append("first")
+    thread.join(5)
+
+    assert order == ["first", "other"]
+
+
+def test_account_change_runs_under_one_lock(linkedin, monkeypatch):  # noqa: F811
+    held: list[int] = []
+    for name in ("stored_subject", "expire_open_approvals", "save_token"):
+        original = getattr(auth_web, name)
+
+        def record(*args, original=original):
+            held.append(locks._depth)
+            return original(*args)
+
+        monkeypatch.setattr(auth_web, name, record)
+    client = browser()
+
+    assert finish(client, start(client)).status_code == 200
+    assert len(held) == 4 and all(depth > 0 for depth in held)
 

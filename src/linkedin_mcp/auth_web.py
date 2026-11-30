@@ -10,6 +10,7 @@ import re
 import sqlite3
 import threading
 import time
+from typing import Any
 from urllib.parse import SplitResult, urlencode, urlsplit
 
 import httpx
@@ -18,6 +19,7 @@ from fastapi.responses import PlainTextResponse, RedirectResponse
 
 from linkedin_mcp.approvals import expire_open_approvals
 from linkedin_mcp.config import load_settings
+from linkedin_mcp.credential_lock import credential_lock
 from linkedin_mcp.credential_store import (
     CredentialStoreError,
     delete_token_if_current,
@@ -166,6 +168,13 @@ def _complete_sign_in(code: str, client_id: str, client_secret: str, redirect_ur
             raise ValueError("Unexpected token response")
         subject = verify_id_token(token_response.get("id_token"), client_id, client)
 
+    # Other sign-in and disconnect processes wait until this account change is complete.
+    with credential_lock():
+        _replace_credential(token_response, subject)
+
+
+def _replace_credential(token_response: dict[str, Any], subject: str) -> None:
+    """Expire stale reviews around saving the new credential."""
     # Reviews made under another or unknown account must not survive. This runs
     # first so a failure leaves the previous credential in place.
     changed = stored_subject() != subject

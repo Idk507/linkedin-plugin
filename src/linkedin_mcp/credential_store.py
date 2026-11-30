@@ -12,12 +12,11 @@ from typing import Any
 import keyring
 import keyring.errors
 
+from linkedin_mcp.credential_lock import credential_lock
+from linkedin_mcp.errors import CredentialStoreError
+
 SERVICE = "linkedin-mcp-local"
 ACCOUNT = "personal-linkedin-token"
-
-
-class CredentialStoreError(RuntimeError):
-    """The OS credential store or its saved record cannot be used."""
 
 
 def save_token(token_response: dict[str, Any], subject: str) -> None:
@@ -41,10 +40,11 @@ def save_token(token_response: dict[str, Any], subject: str) -> None:
         "subject": subject,
     }
 
-    try:
-        keyring.set_password(SERVICE, ACCOUNT, json.dumps(record))
-    except Exception:
-        raise CredentialStoreError("Local credential storage is unavailable") from None
+    with credential_lock():
+        try:
+            keyring.set_password(SERVICE, ACCOUNT, json.dumps(record))
+        except Exception:
+            raise CredentialStoreError("Local credential storage is unavailable") from None
 
 
 def stored_subject() -> str | None:
@@ -93,27 +93,30 @@ def load_token() -> dict[str, Any] | None:
 def delete_token_if_current(access_token: str) -> None:
     """Remove the stored credential only if it still holds this token.
 
-    Another sign-in process may have saved a newer one, which must be kept.
+    Another sign-in process may have saved a newer one, which must be kept. The
+    lock makes the comparison and the removal one step for this package.
     """
-    try:
-        raw = keyring.get_password(SERVICE, ACCOUNT)
-    except Exception:
-        raise CredentialStoreError("Local credential storage is unavailable") from None
-    try:
-        current = json.loads(raw)["access_token"] if raw else None
-    except (ValueError, TypeError, KeyError):
-        return
-    if current == access_token:
-        delete_token()
+    with credential_lock():
+        try:
+            raw = keyring.get_password(SERVICE, ACCOUNT)
+        except Exception:
+            raise CredentialStoreError("Local credential storage is unavailable") from None
+        try:
+            current = json.loads(raw)["access_token"] if raw else None
+        except (ValueError, TypeError, KeyError):
+            return
+        if current == access_token:
+            delete_token()
 
 
 def delete_token() -> None:
     """Remove the saved LinkedIn token from local storage."""
-    try:
-        if keyring.get_password(SERVICE, ACCOUNT) is None:
-            return
-        keyring.delete_password(SERVICE, ACCOUNT)
-    except keyring.errors.PasswordDeleteError:
-        raise CredentialStoreError("The stored credential could not be removed") from None
-    except Exception:
-        raise CredentialStoreError("Local credential storage is unavailable") from None
+    with credential_lock():
+        try:
+            if keyring.get_password(SERVICE, ACCOUNT) is None:
+                return
+            keyring.delete_password(SERVICE, ACCOUNT)
+        except keyring.errors.PasswordDeleteError:
+            raise CredentialStoreError("The stored credential could not be removed") from None
+        except Exception:
+            raise CredentialStoreError("Local credential storage is unavailable") from None

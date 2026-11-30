@@ -13,8 +13,9 @@ from fastapi import HTTPException
 from linkedin_mcp import auth_web
 from linkedin_mcp.approvals import expire_open_approvals
 from linkedin_mcp.config import load_settings
-from linkedin_mcp.credential_store import CredentialStoreError, delete_token
-from linkedin_mcp.errors import WorkflowError
+from linkedin_mcp.credential_lock import credential_lock
+from linkedin_mcp.credential_store import delete_token
+from linkedin_mcp.errors import CredentialStoreError, WorkflowError
 
 CALLBACK_PATH = "/auth/linkedin/callback"
 
@@ -69,10 +70,16 @@ def connect(open_browser: bool) -> int:
 def disconnect(settings_loaded: bool = True) -> int:
     """Remove the stored credential first, then expire open reviews."""
     try:
-        delete_token()
+        with credential_lock():
+            return _remove_and_expire(settings_loaded)
     except CredentialStoreError as exc:
         print(f"Disconnect failed: {exc}", file=sys.stderr)
         return 1
+
+
+def _remove_and_expire(settings_loaded: bool) -> int:
+    """Perform the disconnect while no sign-in can change the credential."""
+    delete_token()
     print("The stored LinkedIn credential was removed.")
     if not settings_loaded:
         # Without settings the intended database is unknown.
