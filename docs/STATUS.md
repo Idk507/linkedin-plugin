@@ -4,7 +4,7 @@ Updated: 2026-11-30. Review fixes after client compatibility Phases 1 to 4.
 
 **Current gate:** Client compatibility Phases 1 to 4 are merged; follow-up review fixes implemented and stopped for review. Live-session acceptance and a real sign-in have not been observed. No publishing gate work started.
 
-**Review fixes observed:** owner-only default storage on POSIX; backups published only when complete; reads create no database; `DATABASE_BUSY`; wider Markdown and invisible-character warnings; separate UTF-16 length flag; single-use sign-in under concurrent callbacks; second review expiry after an account change; redirect and scope validation; disconnect works with unreadable settings. `uv run pytest`: **236 passed**; `ruff check .` and `mypy src` passed.
+**Review fixes observed:** owner-only default storage on POSIX; backups published only when complete; reads create no database; `DATABASE_BUSY`; wider Markdown and invisible-character warnings; separate UTF-16 length flag; single-use sign-in under concurrent callbacks; second review expiry after an account change; redirect and scope validation; disconnect works with unreadable settings. A failed sign-in now removes only the credential it saved. `uv run pytest`: **237 passed**; `ruff check .` and `mypy src` passed.
 
 **Review fixes not verified:** POSIX permissions and hard-link backup on a real POSIX system (tests ran on Windows).
 

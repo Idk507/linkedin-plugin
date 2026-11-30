@@ -193,3 +193,23 @@ def test_disconnect_works_with_unreadable_settings(store, monkeypatch, tmp_path,
     output = capsys.readouterr()
     assert "removed" in output.out and "not expired" in output.err
     assert os.environ["LINKEDIN_MCP_ENV_FILE"]
+
+
+def test_rollback_keeps_a_newer_credential(linkedin, store, monkeypatch):  # noqa: F811
+    """Another sign-in process saved its token before this one rolled back."""
+    calls: list[int] = []
+
+    def expire():
+        calls.append(1)
+        if len(calls) == 2:
+            newer = {"access_token": "newer-fake-token", "expires_in": 60}
+            credential_store.save_token(newer, "member-b")
+            raise WorkflowError("STORAGE_NOT_READY", "Storage changed")
+        return 0
+
+    monkeypatch.setattr(auth_web, "expire_open_approvals", expire)
+    client = browser()
+
+    assert finish(client, start(client)).status_code == 409
+    assert saved_record(store)["subject"] == "member-b"
+

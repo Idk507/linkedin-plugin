@@ -20,7 +20,7 @@ from linkedin_mcp.approvals import expire_open_approvals
 from linkedin_mcp.config import load_settings
 from linkedin_mcp.credential_store import (
     CredentialStoreError,
-    delete_token,
+    delete_token_if_current,
     save_token,
     stored_subject,
 )
@@ -177,7 +177,7 @@ def _complete_sign_in(code: str, client_id: str, client_secret: str, redirect_ur
         try:
             expire_open_approvals()
         except Exception:
-            delete_token()
+            delete_token_if_current(token_response["access_token"])
             raise
 
 

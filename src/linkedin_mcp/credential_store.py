@@ -90,6 +90,23 @@ def load_token() -> dict[str, Any] | None:
         ) from exc
 
 
+def delete_token_if_current(access_token: str) -> None:
+    """Remove the stored credential only if it still holds this token.
+
+    Another sign-in process may have saved a newer one, which must be kept.
+    """
+    try:
+        raw = keyring.get_password(SERVICE, ACCOUNT)
+    except Exception:
+        raise CredentialStoreError("Local credential storage is unavailable") from None
+    try:
+        current = json.loads(raw)["access_token"] if raw else None
+    except (ValueError, TypeError, KeyError):
+        return
+    if current == access_token:
+        delete_token()
+
+
 def delete_token() -> None:
     """Remove the saved LinkedIn token from local storage."""
     try:
