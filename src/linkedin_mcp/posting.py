@@ -3,6 +3,7 @@
 Nothing here contacts LinkedIn, drives a browser or records that a post exists.
 """
 
+import re
 from typing import Any
 
 from linkedin_mcp.drafts import content_digest, get_draft
@@ -18,21 +19,30 @@ PUBLISH_STEPS = [
     "Paste the text.",
     "Check the text and the audience, then publish it yourself.",
 ]
+# Bullet lines are left alone: they read as intended in plain text.
+_MARKDOWN = re.compile(
+    r"\*\*|__(?=\S)[^_\n]+__(?!\w)|`[^`\n]+`|\[[^\]\n]+\]\([^)\s]+\)|^#{1,6} "
+    r"|(?<![\w*/])\*(?=[^\s*])[^*\n]*?(?<=[^\s*])\*(?![\w*])"
+    r"|(?<![\w/])_(?=[^\s_])[^_\n]*?(?<=[^\s_])_(?![\w/])",
+    re.MULTILINE,
+)
+
+
 def _warnings(text: str, utf16_length: int) -> list[str]:
     """Point out anything the user should look at before pasting."""
     found: list[str] = []
     hidden = hidden_characters(text, ORDINARY | {"\r"})
     if hidden:
         found.append(
-            f"The text contains hidden or direction-changing characters ({', '.join(hidden)}). "
+            "The text contains hidden, direction-changing or unusual space characters "
+            f"({', '.join(hidden)}). "
             "Remove them unless they are intended."
         )
     if utf16_length > CHARACTER_LIMIT:
         found.append(
             "Emoji or similar characters may count twice; LinkedIn could reject this length."
         )
-    lines = text.splitlines()
-    if "**" in text or any(line.startswith(("# ", "## ", "### ")) for line in lines):
+    if _MARKDOWN.search(text):
         found.append("Markdown symbols are likely to appear literally in the post.")
     return found
 
@@ -53,7 +63,9 @@ def prepare_post(draft_id: str) -> dict[str, Any]:
         "character_count": len(text),
         "utf16_length": utf16_length,
         "character_limit": CHARACTER_LIMIT,
+        # The local limit drafts are saved under, and a stricter count where emoji count twice.
         "within_limit": len(text) <= CHARACTER_LIMIT,
+        "within_utf16_limit": utf16_length <= CHARACTER_LIMIT,
         "warnings": _warnings(text, utf16_length),
         "publish_steps": list(PUBLISH_STEPS),
         "message": (

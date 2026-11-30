@@ -7,13 +7,20 @@ does not access OAuth credentials or perform any external network operation.
 import argparse
 import hashlib
 import os
+import secrets
 import sqlite3
 import time
 from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Iterator
 
-from linkedin_mcp.config import DATABASE_NAME, absolute_path, data_home, source_checkout
+from linkedin_mcp.config import (
+    DATA_DIR_NAME,
+    DATABASE_NAME,
+    absolute_path,
+    data_home,
+    source_checkout,
+)
 from linkedin_mcp.errors import WorkflowError
 
 SCHEMA_VERSION = 1
@@ -105,11 +112,38 @@ def _enable_wal(conn: sqlite3.Connection, timeout: float = 10.0) -> None:
             delay = min(delay * 2, 0.2)
 
 
+POSIX = os.name == "posix"
+
+
+def _restrict(path: Path, mode: int) -> None:
+    """Limit access to the owner on POSIX; Windows home folders already do."""
+    if POSIX:
+        os.chmod(path, mode)
+
+
+def _prepare_location(path: Path) -> None:
+    """Create the database folder and keep new draft databases private.
+
+    Permissions of existing files and folders change only inside the built-in
+    default folder. A location the owner chose, including through
+    LINKEDIN_MCP_HOME, keeps the access they gave it.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    default = path.parent == Path.home() / DATA_DIR_NAME
+    if default:
+        _restrict(path.parent, 0o700)
+    if POSIX:
+        # The mode applies only when this call creates the file.
+        os.close(os.open(path, os.O_RDWR | os.O_CREAT, 0o600))
+        if default:
+            _restrict(path, 0o600)
+
+
 @contextmanager
 def connect_db() -> Iterator[sqlite3.Connection]:
     """Open a WAL connection; callers explicitly begin read/write transactions."""
     path = database_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
+    _prepare_location(path)
     conn = sqlite3.connect(str(path), timeout=10)
     conn.row_factory = sqlite3.Row
     try:
@@ -214,6 +248,24 @@ def initialize_storage() -> None:
         _install(conn, account_id())
 
 
+def _write_backup(source: sqlite3.Connection, backup: Path) -> None:
+    """Publish a complete backup under its final name, never overwriting one."""
+    if backup.exists():
+        raise FileExistsError(f"Backup already exists: {backup}")
+    partial = backup.with_name(f"{backup.name}.partial-{secrets.token_hex(4)}")
+    try:
+        os.close(os.open(partial, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600))
+        with closing(sqlite3.connect(partial)) as destination:
+            source.backup(destination)
+        if POSIX:
+            # A hard link fails if the name was taken meanwhile; rename would not.
+            os.link(partial, backup)
+        else:
+            os.rename(partial, backup)
+    finally:
+        partial.unlink(missing_ok=True)
+
+
 def migrate_legacy_database(path: Path, backup: Path, legacy_account_id: str) -> None:
     """Back up and upgrade the audited legacy schema while the service is stopped.
 
@@ -235,11 +287,7 @@ def migrate_legacy_database(path: Path, backup: Path, legacy_account_id: str) ->
         ):
             raise WorkflowError("SCHEMA_UNSUPPORTED", "Legacy columns differ from the audited schema")
         backup.parent.mkdir(parents=True, exist_ok=True)
-        # Exclusive creation prevents accidental overwrite, including of the source DB.
-        with backup.open("xb"):
-            pass
-        with closing(sqlite3.connect(backup)) as destination:
-            conn.backup(destination)
+        _write_backup(conn, backup)
         conn.execute("BEGIN IMMEDIATE")
         _install(conn, legacy_account_id.strip())
         conn.commit()

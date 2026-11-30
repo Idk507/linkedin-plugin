@@ -1,8 +1,14 @@
 # Evidence-based current status
 
-Updated: 2026-11-29. Client compatibility Phase 4 (`plans/CLIENT_COMPATIBILITY_PLAN.md`).
+Updated: 2026-11-30. Review fixes after client compatibility Phases 1 to 4.
 
-**Current gate:** Client compatibility Phase 4 implemented, stopped for review. Phases 1 to 3 are merged. Live-session acceptance for Phases 2 and 3 and a real sign-in with Phase 4 have not been observed. No publishing gate work started.
+**Current gate:** Client compatibility Phases 1 to 4 are merged; follow-up review fixes implemented and stopped for review. Live-session acceptance and a real sign-in have not been observed. No publishing gate work started.
+
+**Review fixes observed:** owner-only default storage on POSIX; backups published only when complete; reads create no database; `DATABASE_BUSY`; wider Markdown and invisible-character warnings; separate UTF-16 length flag; single-use sign-in under concurrent callbacks; second review expiry after an account change; redirect and scope validation; disconnect works with unreadable settings. A failed sign-in now removes only the credential it saved. Credential changes, the account-change sequence and disconnect now share a per-user file lock. Existing permissions change only in the built-in default folder. `uv run pytest`: **241 passed**; `ruff check .` and `mypy src` passed.
+
+**Review fixes not verified:** POSIX permissions and hard-link backup on a real POSIX system (tests ran on Windows).
+
+## Phase 4 record (merged)
 
 **Phase 4 observed:** `linkedin-mcp-auth connect` and `disconnect`; browser-bound single-use state; host and redirect checks; ID token signature, issuer, audience and expiry checks with the subject stored; open reviews expire on account change or disconnect; review screen reveals hidden characters, refuses non-interactive input; first-run WAL retry (a 320-call reproduction went from 81 `database is locked` errors to 0). `uv run pytest`: **201 passed**; `ruff check .` and `mypy src` (21 files) passed. The real command served `/connect` on loopback with fake settings, rejected a forged callback and logged no code.
 

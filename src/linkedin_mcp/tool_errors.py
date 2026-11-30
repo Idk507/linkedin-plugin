@@ -41,6 +41,7 @@ NEXT_STEPS = {
     "INTERNAL_ERROR": "Tell the user and check the server log.",
     "DRAFT_INTEGRITY_ERROR": "Do not use this text. Tell the user the stored draft looks damaged.",
     "STORAGE_NOT_READY": "Call health_check and resolve the storage state it reports.",
+    "DATABASE_BUSY": "Wait a few seconds and retry.",
     "INVALID_ARGUMENT": "Correct the arguments to match the tool's input schema.",
     "DATABASE_CHOICE_REQUIRED": "Ask the user to choose the database as described, then restart.",
     "SCHEMA_UNSUPPORTED": "Ask the user to check the database shown by health_check. Do not edit it.",
@@ -97,6 +98,14 @@ def reports_errors(function: Callable[Params, Result]) -> Callable[Params, Resul
             raise _failure(name, exc.code, str(exc), kwargs) from None
         except CredentialStoreError as exc:
             raise _failure(name, "CREDENTIAL_UNAVAILABLE", str(exc), kwargs) from None
+        except sqlite3.OperationalError as exc:
+            busy = "locked" in str(exc) or "busy" in str(exc)
+            code = "DATABASE_BUSY" if busy else "STORAGE_ERROR"
+            message = (
+                "Another process is using the database" if busy
+                else "Local storage could not be read or written"
+            )
+            raise _failure(name, code, message, kwargs, type(exc).__name__) from None
         except (sqlite3.Error, OSError) as exc:
             message = "Local storage could not be read or written"
             raise _failure(name, "STORAGE_ERROR", message, kwargs, type(exc).__name__) from None

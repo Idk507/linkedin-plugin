@@ -13,8 +13,9 @@ from fastapi import HTTPException
 from linkedin_mcp import auth_web
 from linkedin_mcp.approvals import expire_open_approvals
 from linkedin_mcp.config import load_settings
-from linkedin_mcp.credential_store import CredentialStoreError, delete_token
-from linkedin_mcp.errors import WorkflowError
+from linkedin_mcp.credential_lock import credential_lock
+from linkedin_mcp.credential_store import delete_token
+from linkedin_mcp.errors import CredentialStoreError, WorkflowError
 
 CALLBACK_PATH = "/auth/linkedin/callback"
 
@@ -66,14 +67,27 @@ def connect(open_browser: bool) -> int:
     return 1
 
 
-def disconnect() -> int:
+def disconnect(settings_loaded: bool = True) -> int:
     """Remove the stored credential first, then expire open reviews."""
     try:
-        delete_token()
+        with credential_lock():
+            return _remove_and_expire(settings_loaded)
     except CredentialStoreError as exc:
         print(f"Disconnect failed: {exc}", file=sys.stderr)
         return 1
+
+
+def _remove_and_expire(settings_loaded: bool) -> int:
+    """Perform the disconnect while no sign-in can change the credential."""
+    delete_token()
     print("The stored LinkedIn credential was removed.")
+    if not settings_loaded:
+        # Without settings the intended database is unknown.
+        print(
+            "Open reviews were not expired; fix the settings. The next sign-in will expire them.",
+            file=sys.stderr,
+        )
+        return 1
     try:
         expired = expire_open_approvals()
     except (WorkflowError, sqlite3.Error, OSError):
@@ -93,13 +107,18 @@ def main() -> int:
     parser.add_argument("command", nargs="?", choices=("connect", "disconnect"), default="connect")
     parser.add_argument("--no-browser", action="store_true", help="Print the address only")
     arguments = parser.parse_args()
+    disconnecting = arguments.command == "disconnect"
+    settings_loaded = True
     try:
-        load_settings(include_oauth=True)
+        load_settings(include_oauth=not disconnecting)
     except WorkflowError as exc:
         print(f"{exc.code}: {exc}", file=sys.stderr)
-        return 1
-    if arguments.command == "disconnect":
-        return disconnect()
+        if not disconnecting:
+            return 1
+        settings_loaded = False
+    if disconnecting:
+        # Removing the credential never depends on readable settings.
+        return disconnect(settings_loaded)
     return connect(open_browser=not arguments.no_browser)
 
 

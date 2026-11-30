@@ -6,8 +6,11 @@ access log so authorization codes are not written anywhere.
 
 import os
 import secrets
+import re
 import sqlite3
+import threading
 import time
+from typing import Any
 from urllib.parse import SplitResult, urlencode, urlsplit
 
 import httpx
@@ -16,7 +19,13 @@ from fastapi.responses import PlainTextResponse, RedirectResponse
 
 from linkedin_mcp.approvals import expire_open_approvals
 from linkedin_mcp.config import load_settings
-from linkedin_mcp.credential_store import CredentialStoreError, save_token, stored_subject
+from linkedin_mcp.credential_lock import credential_lock
+from linkedin_mcp.credential_store import (
+    CredentialStoreError,
+    delete_token_if_current,
+    save_token,
+    stored_subject,
+)
 from linkedin_mcp.errors import WorkflowError
 from linkedin_mcp.oidc import verify_id_token
 
@@ -37,11 +46,15 @@ FLOW_SECONDS = 600
 pending_state: str | None = None
 pending_browser: str | None = None
 pending_expiry: float = 0.0
+# Request handlers run on several threads; the three values change together.
+flow_lock = threading.Lock()
 
 
 def _valid_redirect(redirect: SplitResult) -> bool:
     """Allow HTTPS, or plain HTTP on this machine only, without user information."""
     if not redirect.hostname or "@" in redirect.netloc:
+        return False
+    if redirect.port == 0 or redirect.fragment:
         return False
     if redirect.scheme == "https":
         return True
@@ -67,7 +80,7 @@ def get_config() -> tuple[str, str, str, str]:
         )
 
     try:
-        accepted = _valid_redirect(urlsplit(redirect_uri))
+        accepted = "#" not in redirect_uri and _valid_redirect(urlsplit(redirect_uri))
     except ValueError:
         accepted = False
     if not accepted:
@@ -75,6 +88,9 @@ def get_config() -> tuple[str, str, str, str]:
             status_code=500,
             detail="Invalid configured OAuth redirect URI",
         )
+
+    if "openid" not in re.split(r"[,\s]+", scopes):
+        raise HTTPException(status_code=500, detail="LINKEDIN_SCOPES must include openid")
 
     return client_id, client_secret, redirect_uri, scopes
 
@@ -103,21 +119,22 @@ def connect(request: Request) -> RedirectResponse:
     if request.url.hostname != redirect.hostname:
         return RedirectResponse(f"{redirect.scheme}://{redirect.netloc}/connect", status_code=302)
 
-    pending_state = secrets.token_urlsafe(32)
-    pending_browser = secrets.token_urlsafe(32)
-    pending_expiry = time.monotonic() + FLOW_SECONDS
+    state, browser = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+    with flow_lock:
+        pending_state, pending_browser = state, browser
+        pending_expiry = time.monotonic() + FLOW_SECONDS
 
     params = {
         "response_type": "code",
         "client_id": client_id,
         "redirect_uri": redirect_uri,
-        "state": pending_state,
+        "state": state,
         "scope": scopes,
     }
 
     response = RedirectResponse(f"{AUTHORIZE_URL}?{urlencode(params)}", status_code=302)
     response.set_cookie(
-        FLOW_COOKIE, pending_browser, max_age=FLOW_SECONDS, httponly=True,
+        FLOW_COOKIE, browser, max_age=FLOW_SECONDS, httponly=True,
         samesite="lax", secure=redirect.scheme == "https",
     )
     return response
@@ -151,11 +168,26 @@ def _complete_sign_in(code: str, client_id: str, client_secret: str, redirect_ur
             raise ValueError("Unexpected token response")
         subject = verify_id_token(token_response.get("id_token"), client_id, client)
 
+    # Other sign-in and disconnect processes wait until this account change is complete.
+    with credential_lock():
+        _replace_credential(token_response, subject)
+
+
+def _replace_credential(token_response: dict[str, Any], subject: str) -> None:
+    """Expire stale reviews around saving the new credential."""
     # Reviews made under another or unknown account must not survive. This runs
     # first so a failure leaves the previous credential in place.
-    if stored_subject() != subject:
+    changed = stored_subject() != subject
+    if changed:
         expire_open_approvals()
     save_token(token_response, subject)
+    if changed:
+        # Catch a review requested between the first sweep and the new credential.
+        try:
+            expire_open_approvals()
+        except Exception:
+            delete_token_if_current(token_response["access_token"])
+            raise
 
 
 @app.get("/auth/linkedin/callback")
@@ -168,19 +200,19 @@ def callback(
     """Validate state and browser, then exchange the one-time code."""
     global pending_state, pending_browser, pending_expiry
 
-    valid = (
-        _matches(state, pending_state)
-        and _matches(request.cookies.get(FLOW_COOKIE), pending_browser)
-        and time.monotonic() < pending_expiry
-    )
+    with flow_lock:
+        valid = (
+            _matches(state, pending_state)
+            and _matches(request.cookies.get(FLOW_COOKIE), pending_browser)
+            and time.monotonic() < pending_expiry
+        )
+        # Consume before any network request; a mismatch leaves the real one pending.
+        if valid:
+            pending_state = pending_browser = None
+            pending_expiry = 0.0
 
-    # A request that does not match leaves the real pending sign-in untouched.
     if not valid:
         raise HTTPException(status_code=403, detail="Invalid or expired OAuth state")
-
-    # Invalidate the state before any external network request.
-    pending_state = pending_browser = None
-    pending_expiry = 0.0
 
     if error:
         raise HTTPException(status_code=400, detail="LinkedIn authorization was not completed")

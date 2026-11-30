@@ -40,8 +40,8 @@ logger = logging.getLogger(__name__)
 # Clients may truncate this text, so what matters most comes first.
 INSTRUCTIONS = """Local LinkedIn assistant: basic profile read and post drafts. It CANNOT publish, \
 comment, react, message, search or read the feed; never tell the user something was posted. To \
-post, call prepare_linkedin_post and give the user that exact text to publish themselves; never \
-post it with browser or other tools. Call health_check if anything fails.
+post, call prepare_linkedin_post and show the user that exact text with its warnings and \
+publish_steps so they publish it themselves; never post it with browser or other tools. Call health_check if anything fails.
 
 Drafts: create_linkedin_draft, list_linkedin_drafts, get_linkedin_draft, \
 update_linkedin_draft (pass the current revision), delete_linkedin_draft (only when asked).
@@ -235,7 +235,8 @@ def delete_linkedin_draft(draft_id: DraftId) -> schemas.DeletedDraft:
 def prepare_linkedin_post(draft_id: DraftId) -> schemas.PreparedPost:
     """Get a draft's exact final text, length checks and steps for the user to post it.
 
-    Use when the user wants to post. Publishes nothing and contacts nothing.
+    Use when the user wants to post. Show the user the text unchanged, then every warning and
+    publish step. Publishes nothing and contacts nothing.
     """
     return cast(schemas.PreparedPost, prepare_post(draft_id))
 

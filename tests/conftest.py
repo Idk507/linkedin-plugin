@@ -5,7 +5,7 @@ from ipaddress import ip_address
 
 import pytest
 
-from linkedin_mcp import config, storage
+from linkedin_mcp import config, credential_lock, storage
 
 SETTINGS = (*config.LOCAL_SETTINGS, *config.OAUTH_SETTINGS, "LINKEDIN_MCP_ENV_FILE")
 
@@ -20,6 +20,8 @@ def isolated_settings(monkeypatch, tmp_path_factory):
     monkeypatch.setenv("LINKEDIN_MCP_HOME", str(tmp_path_factory.mktemp("linkedin-home")))
     monkeypatch.setattr(config, "source_checkout", lambda: None)
     monkeypatch.setattr(storage, "source_checkout", lambda: None)
+    lock = tmp_path_factory.mktemp("linkedin-lock") / "credential.lock"
+    monkeypatch.setattr(credential_lock, "lock_path", lambda: lock)
 
 
 @pytest.fixture(autouse=True)
