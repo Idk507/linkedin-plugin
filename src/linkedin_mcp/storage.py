@@ -14,7 +14,13 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Iterator
 
-from linkedin_mcp.config import DATABASE_NAME, absolute_path, data_home, source_checkout
+from linkedin_mcp.config import (
+    DATA_DIR_NAME,
+    DATABASE_NAME,
+    absolute_path,
+    data_home,
+    source_checkout,
+)
 from linkedin_mcp.errors import WorkflowError
 
 SCHEMA_VERSION = 1
@@ -116,16 +122,21 @@ def _restrict(path: Path, mode: int) -> None:
 
 
 def _prepare_location(path: Path) -> None:
-    """Create the database folder and keep drafts private to this user.
+    """Create the database folder and keep new draft databases private.
 
-    Only the default data folder is re-permissioned, never a folder the owner chose.
+    Permissions of existing files and folders change only inside the built-in
+    default folder. A location the owner chose, including through
+    LINKEDIN_MCP_HOME, keeps the access they gave it.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    if path.parent == data_home():
+    default = path.parent == Path.home() / DATA_DIR_NAME
+    if default:
         _restrict(path.parent, 0o700)
     if POSIX:
+        # The mode applies only when this call creates the file.
         os.close(os.open(path, os.O_RDWR | os.O_CREAT, 0o600))
-        _restrict(path, 0o600)
+        if default:
+            _restrict(path, 0o600)
 
 
 @contextmanager

@@ -5,6 +5,7 @@ import sqlite3
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from threading import Barrier, Event, Thread
 
 import pytest
@@ -38,25 +39,32 @@ def test_reading_creates_no_database():
 
 
 @pytest.mark.parametrize("posix,expected", [(True, {0o700, 0o600}), (False, set())])
-def test_default_location_is_owner_only_on_posix(monkeypatch, posix, expected):
+def test_default_location_is_owner_only_on_posix(monkeypatch, tmp_path, posix, expected):
     modes: list[int] = []
+    monkeypatch.delenv("LINKEDIN_MCP_HOME")
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(storage, "POSIX", posix)
     monkeypatch.setattr(storage.os, "chmod", lambda path, mode: modes.append(mode))
 
     drafts.create_draft("Private")
 
+    assert (tmp_path / ".linkedin-mcp" / config.DATABASE_NAME).is_file()
     assert set(modes) == expected
 
 
-def test_chosen_folder_is_not_repermissioned(monkeypatch, tmp_path):
+@pytest.mark.parametrize("setting", ["LINKEDIN_DRAFT_DB", "LINKEDIN_MCP_HOME"])
+def test_chosen_location_is_not_repermissioned(monkeypatch, tmp_path, setting):
     changed: list[object] = []
     monkeypatch.setattr(storage, "POSIX", True)
     monkeypatch.setattr(storage.os, "chmod", lambda path, mode: changed.append(path))
-    monkeypatch.setenv("LINKEDIN_DRAFT_DB", str(tmp_path / "chosen.db"))
+    value = tmp_path / "chosen.db" if setting == "LINKEDIN_DRAFT_DB" else tmp_path
+    monkeypatch.setenv(setting, str(value))
 
-    drafts.create_draft("Private")
+    drafts.create_draft("Shared on purpose")
+    drafts.list_drafts()
 
-    assert tmp_path not in changed
+    assert changed == []
 
 
 def test_failed_backup_leaves_nothing_and_can_be_retried(legacy_database, tmp_path, monkeypatch):  # noqa: F811
